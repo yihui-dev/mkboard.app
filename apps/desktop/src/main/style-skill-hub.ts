@@ -4,7 +4,7 @@ import vm from "node:vm";
 import crossSpawn from "cross-spawn";
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import type {
   AgentCliId,
   ExternalSourceImportInput,
@@ -24,6 +24,7 @@ import type {
   Taste,
   TastePreview
 } from "../shared";
+import { assertSafeRemoteMediaUrl } from "./byok-store";
 import { localCliSpawnEnv, localToolchainExecutableCandidates, resolveAgentCliExecutable } from "./codex-auth";
 import type { MkboardStore } from "./database";
 
@@ -1959,25 +1960,26 @@ async function prepareImportWorkspace(input: ExternalSourceImportInput): Promise
 
   // Raw HTTP(S) Markdown URL (e.g. raw.githubusercontent.com/.../SKILL.md or DESIGN.md)
   if (/^https?:\/\//iu.test(raw)) {
+    const safeUrl = assertSafeRemoteMediaUrl(raw);
     const tempRoot = mkdtempSync(join(tmpdir(), "mkboard-url-import-"));
     try {
-      const response = await fetch(raw, {
+      const response = await fetch(safeUrl.toString(), {
         headers: { "User-Agent": "MkBoard-OSS/0.3" }
       });
       if (!response.ok) {
         throw new Error(`下载远程文件失败（HTTP ${response.status}）。`);
       }
       const text = await response.text();
-      const urlObj = new URL(raw);
-      const base = basename(urlObj.pathname) || "SKILL.md";
-      const fileName = extname(base) ? base : `${base}.md`;
+      const rawBase = basename(safeUrl.pathname) || "SKILL.md";
+      const safeBase = rawBase.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/gu, "-") || "SKILL.md";
+      const fileName = extname(safeBase) ? safeBase : `${safeBase}.md`;
       writeFileSync(join(tempRoot, fileName), text, "utf8");
       const stem = fileName.replace(/\.[^.]+$/u, "");
       return {
         targetDir: tempRoot,
-        canonicalSourceUrl: raw,
-        suggestedName: humanizeName(stem === "SKILL" || stem === "DESIGN" || stem === "README" ? urlObj.hostname : stem),
-        sourceSlug: `${urlObj.hostname}-${stem}`,
+        canonicalSourceUrl: safeUrl.toString(),
+        suggestedName: humanizeName(stem === "SKILL" || stem === "DESIGN" || stem === "README" ? safeUrl.hostname : stem),
+        sourceSlug: `${safeUrl.hostname}-${stem}`,
         cleanup: () => rmSync(tempRoot, { recursive: true, force: true })
       };
     } catch (error) {
@@ -2087,7 +2089,11 @@ async function downloadGitHubWorkspace(target: ParsedGitHubTarget): Promise<Prep
         break;
       }
 
-      const candidateTarget = join(repoRoot, candidate.subpath);
+      const resolvedRepoRoot = resolve(repoRoot);
+      const candidateTarget = resolve(resolvedRepoRoot, candidate.subpath);
+      if (candidateTarget !== resolvedRepoRoot && !candidateTarget.startsWith(`${resolvedRepoRoot}${sep}`)) {
+        continue;
+      }
       if (existsSync(candidateTarget)) {
         const st = statSync(candidateTarget);
         if (st.isDirectory()) {
@@ -2485,9 +2491,13 @@ async function extractArchiveToDirectory(archivePath: string, targetDir: string)
 }
 
 function installSkillFolderToLocalAgents(sourceFolder: string, slug: string): string[] {
+  const safeSlug = sanitizeSlug(slug);
+  if (!safeSlug) {
+    throw new Error("Invalid skill slug.");
+  }
   const installed: string[] = [];
   const home = homedir();
-  const sharedTarget = join(home, ".agents", "skills", slug);
+  const sharedTarget = join(home, ".agents", "skills", safeSlug);
   mkdirSync(dirname(sharedTarget), { recursive: true });
   if (resolve(sourceFolder) !== resolve(sharedTarget)) {
     rmSync(sharedTarget, { recursive: true, force: true });
@@ -2497,7 +2507,7 @@ function installSkillFolderToLocalAgents(sourceFolder: string, slug: string): st
 
   const claudeDir = join(home, ".claude");
   if (existsSync(claudeDir)) {
-    const claudeTarget = join(claudeDir, "skills", slug);
+    const claudeTarget = join(claudeDir, "skills", safeSlug);
     mkdirSync(dirname(claudeTarget), { recursive: true });
     if (resolve(sourceFolder) !== resolve(claudeTarget)) {
       rmSync(claudeTarget, { recursive: true, force: true });

@@ -260,3 +260,56 @@ test("project storyboard upsert, list, read with enriched URLs, and delete", asy
   const listAfter = await (await handleRequest(req("/v1/projects"), env)).json();
   assert.equal(listAfter.projects.length, 0);
 });
+
+test("security hardening: sanitizes unsafe HTML/SVG blob MIME types, sets CSP/nosniff, and rejects invalid hashes", async () => {
+  const env = makeEnv();
+  const payload = Buffer.from("<script>alert(1)</script>", "utf8");
+  const hash = createHash("sha256").update(payload).digest("hex");
+
+  const putHtml = await handleRequest(
+    req(`/v1/blobs/${hash}`, {
+      method: "PUT",
+      headers: { "Content-Type": "text/html", "X-Mkboard-Mime": "image/svg+xml" },
+      body: payload
+    }),
+    env
+  );
+  assert.equal(putHtml.status, 200);
+  assert.equal((await putHtml.json()).contentType, "application/octet-stream");
+
+  const getBlob = await handleRequest(req(`/v1/blobs/${hash}`), env);
+  assert.equal(getBlob.status, 200);
+  assert.equal(getBlob.headers.get("Content-Type"), "application/octet-stream");
+  assert.equal(getBlob.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(getBlob.headers.get("Content-Disposition"), "attachment");
+  assert.match(getBlob.headers.get("Content-Security-Policy") || "", /sandbox/);
+
+  // Invalid token of different length still rejected cleanly
+  const badToken = await handleRequest(req("/v1/verify", {}, "short"), env);
+  assert.equal(badToken.status, 401);
+
+  // Invalid media hash in manifest rejected with 400
+  const badManifest = await handleRequest(
+    req("/v1/projects/bad-proj/storyboard", {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Bad",
+        shots: [
+          {
+            id: "s1",
+            position: 1,
+            shotNumber: "1",
+            scene: "B-ROLL",
+            duration: "5",
+            content: "test",
+            note: "",
+            media: [{ kind: "image", hash: "not-a-sha256", fileName: "x.png", mimeType: "image/png", fileSize: 10 }],
+            audio: null
+          }
+        ]
+      })
+    }),
+    env
+  );
+  assert.equal(badManifest.status, 400);
+});

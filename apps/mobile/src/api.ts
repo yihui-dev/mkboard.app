@@ -1,6 +1,8 @@
 import { normalizeWorkerUrl } from "./storage";
 import type { SyncConnection, SyncedProjectSummary, SyncedStoryboard } from "./types";
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 function authHeaders(conn: SyncConnection): Record<string, string> {
   return {
     Authorization: `Bearer ${conn.syncToken.trim()}`,
@@ -8,24 +10,41 @@ function authHeaders(conn: SyncConnection): Record<string, string> {
   };
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function withAuthQuery(rawUrl: string | null | undefined, conn: SyncConnection): string | null {
   if (!rawUrl) return null;
   try {
+    const base = normalizeWorkerUrl(conn.workerUrl);
+    if (!base) return null;
+    const expectedOrigin = new URL(base).origin;
     const parsed = new URL(rawUrl);
+    // Security boundary: never attach sync token to any origin other than the user's paired Worker
+    if (parsed.origin !== expectedOrigin) {
+      return parsed.protocol === "https:" ? parsed.toString() : null;
+    }
     parsed.searchParams.set("token", conn.syncToken.trim());
     return parsed.toString();
   } catch {
-    return rawUrl;
+    return null;
   }
 }
 
 export async function verifyConnection(conn: SyncConnection): Promise<{ ok: true; projectCount: number } | { ok: false; error: string }> {
   const base = normalizeWorkerUrl(conn.workerUrl);
-  if (!base) return { ok: false, error: "请输入 Worker 地址" };
+  if (!base) return { ok: false, error: "请输入有效的 HTTPS Worker 地址（或局域网私有地址）" };
   if (!conn.syncToken.trim()) return { ok: false, error: "请输入同步密钥" };
 
   try {
-    const res = await fetch(`${base}/v1/verify`, {
+    const res = await fetchWithTimeout(`${base}/v1/verify`, {
       method: "GET",
       headers: authHeaders(conn)
     });
@@ -41,7 +60,8 @@ export async function verifyConnection(conn: SyncConnection): Promise<{ ok: true
 
 export async function fetchProjects(conn: SyncConnection): Promise<SyncedProjectSummary[]> {
   const base = normalizeWorkerUrl(conn.workerUrl);
-  const res = await fetch(`${base}/v1/projects`, {
+  if (!base) throw new Error("Worker 地址无效或不安全（需使用 HTTPS）");
+  const res = await fetchWithTimeout(`${base}/v1/projects`, {
     method: "GET",
     headers: authHeaders(conn)
   });
@@ -53,7 +73,8 @@ export async function fetchProjects(conn: SyncConnection): Promise<SyncedProject
 
 export async function fetchStoryboard(conn: SyncConnection, projectId: string): Promise<SyncedStoryboard> {
   const base = normalizeWorkerUrl(conn.workerUrl);
-  const res = await fetch(`${base}/v1/projects/${encodeURIComponent(projectId)}/storyboard`, {
+  if (!base) throw new Error("Worker 地址无效或不安全（需使用 HTTPS）");
+  const res = await fetchWithTimeout(`${base}/v1/projects/${encodeURIComponent(projectId)}/storyboard`, {
     method: "GET",
     headers: authHeaders(conn)
   });

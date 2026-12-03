@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, prot
 import type { NativeImage, WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { basename, extname, isAbsolute, join, parse } from "node:path";
+import { basename, extname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MkboardStore, type StoryboardImageDeliveryRecoveryRecord, type StoryboardVideoTaskRecord } from "./database";
 import { runConversationTitleAgent, runStoryboardAgent } from "./codex-agent";
@@ -971,6 +971,16 @@ function createWindow(): void {
 
   lockWindowZoom(window);
 
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void openExternalUrl(url).catch(() => undefined);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (isAllowedMainRendererUrl(url)) return;
+    event.preventDefault();
+    void openExternalUrl(url).catch(() => undefined);
+  });
+
   const loadPromise = isDev && process.env.ELECTRON_RENDERER_URL
     ? window.loadURL(process.env.ELECTRON_RENDERER_URL)
     : window.loadFile(join(__dirname, "../renderer/index.html"));
@@ -1540,7 +1550,7 @@ async function dispatchCompanionRpc(method: string, args: unknown[]): Promise<un
     case "getSkillryCollectionDetail":
       return getSkillryCollectionDetail(store, args[0] as { slug: SkillryPackId; locale?: string; forceRefresh?: boolean });
     case "startSkillryDeviceAuth":
-      return startSkillryDeviceAuth((url) => shell.openExternal(url));
+      return startSkillryDeviceAuth((url) => openExternalUrl(url));
     case "pollSkillryDeviceAuth":
       return pollSkillryDeviceAuth();
     case "disconnectSkillryAccount":
@@ -1969,7 +1979,7 @@ function registerIpc(): void {
     getSkillryCollectionDetail(store, input)
   );
   ipcMain.handle("mkboard:start-skillry-device-auth", () =>
-    startSkillryDeviceAuth((url) => shell.openExternal(url))
+    startSkillryDeviceAuth((url) => openExternalUrl(url))
   );
   ipcMain.handle("mkboard:poll-skillry-device-auth", () => pollSkillryDeviceAuth());
   ipcMain.handle("mkboard:disconnect-skillry-account", () => disconnectSkillryAccount(store));
@@ -2288,6 +2298,24 @@ function getAssetPreviewRequestFromUrl(rawUrl: string): { assetId: string; poste
   }
 }
 
+function isAllowedMainRendererUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (isDev && process.env.ELECTRON_RENDERER_URL) {
+      const devOrigin = new URL(process.env.ELECTRON_RENDERER_URL).origin;
+      if (parsed.origin === devOrigin) return true;
+    }
+    if (parsed.protocol === "file:") {
+      const targetPath = resolve(fileURLToPath(parsed));
+      const rendererDir = resolve(__dirname, "../renderer");
+      return targetPath === rendererDir || targetPath.startsWith(`${rendererDir}${sep}`);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function openExternalUrl(url: string): Promise<void> {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
@@ -2390,7 +2418,11 @@ function isMkboardWebUrl(parsed: URL): boolean {
 async function downloadRemoteAsset(url: string): Promise<{ bytes: Uint8Array; contentType: string | null }> {
   const parsed = new URL(url);
   if (parsed.protocol === "file:") {
-    const localPath = fileURLToPath(parsed);
+    const localPath = resolve(fileURLToPath(parsed));
+    const allowedCacheRoot = resolve(app.getPath("userData"), "generated-media-cache");
+    if (!localPath.startsWith(`${allowedCacheRoot}${sep}`)) {
+      throw new Error("Blocked local file URL outside generated-media-cache.");
+    }
     const bytes = new Uint8Array(readFileSync(localPath));
     return { bytes, contentType: contentTypeForAssetPath(localPath) };
   }

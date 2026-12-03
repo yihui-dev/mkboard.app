@@ -193,9 +193,17 @@ export class CloudSyncService {
 
   async testConnection(candidate?: { workerUrl?: string; syncToken?: string }): Promise<CloudSyncTestResult> {
     const current = this.resolveCredentials();
-    const workerUrl = normalizeWorkerUrl(candidate?.workerUrl || current.workerUrl);
+    const rawCandidateUrl = (candidate?.workerUrl ?? current.workerUrl).trim();
+    const workerUrl = normalizeWorkerUrl(rawCandidateUrl);
     const syncToken = (candidate?.syncToken || current.syncToken).trim();
-    if (!workerUrl) return { ok: false, message: "请先填写 Cloudflare Worker 地址。" };
+    if (!workerUrl) {
+      return {
+        ok: false,
+        message: rawCandidateUrl
+          ? "Worker 地址无效或不安全（公网地址必须使用 HTTPS）。"
+          : "请先填写 Cloudflare Worker 地址。"
+      };
+    }
     if (!syncToken) return { ok: false, message: "请先填写同步密钥 (SYNC_TOKEN)。" };
 
     try {
@@ -723,14 +731,39 @@ export class CloudSyncService {
   }
 }
 
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host === "::1" ||
+    host.endsWith(".local") ||
+    host.endsWith(".ts.net")
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!ipv4) return false;
+  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+  if (a === 127 || a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
 export function normalizeWorkerUrl(raw: string): string {
   const trimmed = (raw || "").trim();
   if (!trimmed) return "";
   try {
     const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (parsed.username || parsed.password) return "";
+    if (parsed.protocol === "http:" && !isPrivateOrLoopbackHost(parsed.hostname)) {
+      return "";
+    }
     return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
   } catch {
-    return trimmed.replace(/\/+$/, "");
+    return "";
   }
 }
 

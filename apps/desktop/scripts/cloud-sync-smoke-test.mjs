@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { CloudSyncService, parseAudioShotKey } from "../src/main/cloud-sync.ts";
+import { CloudSyncService, normalizeWorkerUrl, parseAudioShotKey } from "../src/main/cloud-sync.ts";
 
 class InMemorySyncServer {
   constructor(token) {
@@ -64,6 +64,16 @@ test("parseAudioShotKey parses Chinese/English shot audio names and ignores full
   assert.deepEqual(parseAudioShotKey("配音-镜头15-2.mp3"), { shotNum: 15, revision: 2 });
   assert.deepEqual(parseAudioShotKey("shot_07-1.wav"), { shotNum: 7, revision: 1 });
   assert.equal(parseAudioShotKey("全片配音-Jerry-eleven_v4-4.mp3"), null);
+});
+
+test("normalizeWorkerUrl enforces HTTPS for public domains and strips embedded credentials", () => {
+  assert.equal(normalizeWorkerUrl("https://sync.example.com/"), "https://sync.example.com");
+  assert.equal(normalizeWorkerUrl("sync.example.com/v1/"), "https://sync.example.com/v1");
+  assert.equal(normalizeWorkerUrl("http://sync.example.com"), "");
+  assert.equal(normalizeWorkerUrl("https://user:pass@sync.example.com"), "");
+  assert.equal(normalizeWorkerUrl("http://127.0.0.1:8787/"), "http://127.0.0.1:8787");
+  assert.equal(normalizeWorkerUrl("http://192.168.1.20:8787"), "http://192.168.1.20:8787");
+  assert.equal(normalizeWorkerUrl("http://100.88.1.2:8787"), "http://100.88.1.2:8787");
 });
 
 test("CloudSyncService syncs only active shot media, posters, matched audio & ElevenLabs cache, and deduplicates on resync", async () => {

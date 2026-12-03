@@ -164,6 +164,7 @@ mkboard.app/
 └── LICENSE           # Apache-2.0 License
 ```
 
-## License
+## Security & License
 
-Licensed under the [Apache License 2.0](./LICENSE). Bundled standalone runtime binaries in release installers (`HyperFrames`, `Chrome Headless Shell`, `FFmpeg`) are governed by their respective open-source licenses.
+- **Security Policy**: Local-first BYOK isolation, pairing boundaries, and vulnerability reporting are documented in [`SECURITY.md`](./SECURITY.md).
+- **License**: Licensed under the [Apache License 2.0](./LICENSE). Standalone runtime binaries in release installers (`HyperFrames`, `Chrome Headless Shell`, `FFmpeg`) are governed by their respective open-source licenses—see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).

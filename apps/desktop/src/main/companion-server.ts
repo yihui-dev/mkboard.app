@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
@@ -9,6 +9,8 @@ import { renderQrSvg } from "./qr-svg";
 const SESSION_COOKIE_NAME = "mkboard_companion_session";
 const DEFAULT_COMPANION_PORT = 3780;
 const MAX_UPLOAD_BODY_BYTES = 250 * 1024 * 1024; // 250 MB media upload cap
+const PAIR_RATE_LIMIT_WINDOW_MS = 60_000;
+const PAIR_RATE_LIMIT_MAX_FAILURES = 10;
 
 type StoredCompanionConfig = {
   version: 1;
@@ -43,6 +45,7 @@ export class CompanionServer {
   private actualPort: number;
   private lastError: string | undefined;
   private readonly sseClients = new Set<ServerResponse>();
+  private readonly pairFailures = new Map<string, { count: number; resetAt: number }>();
   private keepaliveTimer: NodeJS.Timeout | null = null;
 
   constructor(options: CompanionServerOptions) {
@@ -184,8 +187,26 @@ export class CompanionServer {
 
   private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
+      applyCompanionSecurityHeaders(res);
+
+      // DNS-rebinding defense: Host header must match loopback or an active local interface IP
+      if (!this.isAllowedHostHeader(req.headers.host)) {
+        sendJson(res, 403, { ok: false, error: "Forbidden Host header." });
+        return;
+      }
+
       const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
       const pathname = url.pathname;
+
+      // Cross-origin CSRF defense for browser state-changing / RPC requests
+      if (
+        (req.method === "POST" || req.method === "PUT" || req.method === "DELETE") &&
+        (pathname.startsWith("/api/") || pathname === "/mcp") &&
+        !isSameOriginRequest(req)
+      ) {
+        sendJson(res, 403, { ok: false, error: "Cross-origin request blocked." });
+        return;
+      }
 
       // Health endpoint
       if (pathname === "/api/health" && req.method === "GET") {
@@ -195,15 +216,22 @@ export class CompanionServer {
 
       // Token -> HttpOnly Cookie pairing endpoint (reads token from body so URL fragment #token=... never hits server query logs)
       if (pathname === "/api/pair" && req.method === "POST") {
+        const clientIp = req.socket.remoteAddress || "unknown";
+        if (this.isPairRateLimited(clientIp)) {
+          sendJson(res, 429, { ok: false, error: "Too many failed pairing attempts. Try again in a minute." });
+          return;
+        }
         const body = (await readJsonBody(req, 16 * 1024)) as { token?: string };
         const candidate = typeof body?.token === "string" ? body.token.trim() : "";
         if (!this.verifyToken(candidate)) {
+          this.recordPairFailure(clientIp);
           sendJson(res, 401, { ok: false, error: "Invalid pairing token." });
           return;
         }
+        this.pairFailures.delete(clientIp);
         res.setHeader(
           "Set-Cookie",
-          `${SESSION_COOKIE_NAME}=${encodeURIComponent(this.config.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
+          `${SESSION_COOKIE_NAME}=${encodeURIComponent(this.config.token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`
         );
         sendJson(res, 200, { ok: true });
         return;
@@ -350,10 +378,49 @@ export class CompanionServer {
   }
 
   private verifyToken(candidate: string): boolean {
-    const a = Buffer.from(candidate, "utf8");
-    const b = Buffer.from(this.config.token, "utf8");
-    if (a.length !== b.length || a.length === 0) return false;
+    if (!candidate || !this.config.token) return false;
+    const a = createHash("sha256").update(candidate, "utf8").digest();
+    const b = createHash("sha256").update(this.config.token, "utf8").digest();
     return timingSafeEqual(a, b);
+  }
+
+  private isAllowedHostHeader(rawHost?: string): boolean {
+    if (!rawHost) return true;
+    const hostOnly = extractHostnameFromHostHeader(rawHost);
+    if (!hostOnly) return false;
+    if (hostOnly === "127.0.0.1" || hostOnly === "localhost" || hostOnly === "::1") {
+      return true;
+    }
+    if (this.config.mode !== "network-accessible") {
+      return false;
+    }
+    const nets = networkInterfaces();
+    for (const addrs of Object.values(nets)) {
+      for (const info of addrs ?? []) {
+        if (info.address.toLowerCase() === hostOnly) return true;
+      }
+    }
+    return false;
+  }
+
+  private isPairRateLimited(ip: string): boolean {
+    const entry = this.pairFailures.get(ip);
+    if (!entry) return false;
+    if (Date.now() >= entry.resetAt) {
+      this.pairFailures.delete(ip);
+      return false;
+    }
+    return entry.count >= PAIR_RATE_LIMIT_MAX_FAILURES;
+  }
+
+  private recordPairFailure(ip: string): void {
+    const now = Date.now();
+    const prev = this.pairFailures.get(ip);
+    if (!prev || now >= prev.resetAt) {
+      this.pairFailures.set(ip, { count: 1, resetAt: now + PAIR_RATE_LIMIT_WINDOW_MS });
+      return;
+    }
+    prev.count += 1;
   }
 
   private loadOrCreateConfig(defaultMode?: CompanionAccessMode, defaultPort?: number): StoredCompanionConfig {
@@ -459,6 +526,35 @@ function parseCookies(header: string): Record<string, string> {
     }
   }
   return out;
+}
+
+function applyCompanionSecurityHeaders(res: ServerResponse): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+}
+
+function extractHostnameFromHostHeader(rawHost: string): string | null {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    return end > 1 ? trimmed.slice(1, end) : null;
+  }
+  const colonIdx = trimmed.indexOf(":");
+  return colonIdx >= 0 ? trimmed.slice(0, colonIdx) : trimmed;
+}
+
+function isSameOriginRequest(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // Non-browser CLI / MCP clients do not send Origin
+  try {
+    const originUrl = new URL(origin);
+    const reqHost = (req.headers.host || "").trim().toLowerCase();
+    return Boolean(reqHost && originUrl.host.toLowerCase() === reqHost);
+  } catch {
+    return false;
+  }
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {

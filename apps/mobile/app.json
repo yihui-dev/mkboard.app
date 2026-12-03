@@ -19,7 +19,7 @@
       "buildNumber": "2",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "允许 MkBoard 使用相机扫描桌面端同步二维码"
+        "NSCameraUsageDescription": "Allow MkBoard to scan the desktop sync QR code. / 允许 MkBoard 使用相机扫描桌面端同步二维码。"
       }
     },
     "android": {
@@ -36,16 +36,28 @@
         "android.permission.INTERNET",
         "android.permission.CAMERA"
       ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
       "expo-video",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false
+        }
+      ],
       "expo-secure-store",
       [
         "expo-camera",
         {
-          "cameraPermission": "允许 MkBoard 使用相机扫描桌面端同步二维码"
+          "cameraPermission": "Allow MkBoard to scan the desktop sync QR code. / 允许 MkBoard 使用相机扫描桌面端同步二维码。",
+          "recordAudioAndroid": false
         }
       ]
     ]

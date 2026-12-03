@@ -183,6 +183,18 @@ test("CompanionServer pairs via token, enforces auth on /api/rpc/:method, serves
     const mcpBody = await mcpRes.json();
     assert.equal(mcpBody.result.tools[0].name, "list_projects");
 
+    // Cross-origin CSRF attempt from an external website must be rejected with 403
+    const csrfAttempt = await fetch(`${baseUrl}/api/rpc/listProjects`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example.com",
+        authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ args: [] })
+    });
+    assert.equal(csrfAttempt.status, 403);
+
     // Token rotation invalidates previous token
     await companion.rotateToken();
     const oldTokenAttempt = await fetch(`${baseUrl}/api/rpc/listProjects`, {
@@ -194,6 +206,18 @@ test("CompanionServer pairs via token, enforces auth on /api/rpc/:method, serves
       body: JSON.stringify({ args: [] })
     });
     assert.equal(oldTokenAttempt.status, 401);
+
+    // Brute-force pairing attempts trigger 429 rate limiting
+    let lastPairStatus = 0;
+    for (let i = 0; i < 11; i += 1) {
+      const badPair = await fetch(`${baseUrl}/api/pair`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: `wrong-token-${i}` })
+      });
+      lastPairStatus = badPair.status;
+    }
+    assert.equal(lastPairStatus, 429);
   } finally {
     await companion.stop();
     rmSync(dir, { recursive: true, force: true });

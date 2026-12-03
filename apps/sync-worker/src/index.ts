@@ -72,6 +72,43 @@ interface ProjectIndexDocument {
 const INDEX_KEY = "v1/index.json";
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 const PROJECT_ID_RE = /^[a-zA-Z0-9._\-\u4e00-\u9fff]{1,160}$/;
+const MAX_MANIFEST_SHOTS = 2000;
+
+const SAFE_BLOB_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/x-matroska",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/mp4",
+  "audio/aac",
+  "audio/ogg",
+  "audio/webm"
+]);
+
+export function sanitizeBlobContentType(raw?: string | null): string {
+  if (!raw) return "application/octet-stream";
+  const base = raw.split(";")[0]?.trim().toLowerCase() || "";
+  return SAFE_BLOB_MIME_TYPES.has(base) ? base : "application/octet-stream";
+}
+
+function applyBlobSecurityHeaders(headers: Headers, contentType: string): void {
+  const safeMime = sanitizeBlobContentType(contentType);
+  headers.set("Content-Type", safeMime);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; sandbox");
+  if (safeMime === "application/octet-stream") {
+    headers.set("Content-Disposition", "attachment");
+  }
+}
 
 function corsHeaders(env: Env, request: Request): Headers {
   const headers = new Headers();
@@ -82,6 +119,8 @@ function corsHeaders(env: Env, request: Request): Headers {
   headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Range, If-None-Match, X-Mkboard-Mime");
   headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Content-Type");
   headers.set("Access-Control-Max-Age", "86400");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
   return headers;
 }
 
@@ -95,16 +134,19 @@ function jsonResponse(env: Env, request: Request, data: unknown, status = 200, e
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function constantTimeEquals(a: string, b: string): boolean {
+async function constantTimeEquals(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
-  const aBytes = enc.encode(a);
-  const bBytes = enc.encode(b);
-  if (aBytes.length !== bBytes.length) return false;
+  const [aDigest, bDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b))
+  ]);
+  const aBytes = new Uint8Array(aDigest);
+  const bBytes = new Uint8Array(bDigest);
   let diff = 0;
   for (let i = 0; i < aBytes.length; i += 1) {
     diff |= aBytes[i] ^ bBytes[i];
   }
-  return diff === 0;
+  return diff === 0 && a.length === b.length;
 }
 
 function extractToken(request: Request, url: URL): string | null {
@@ -119,13 +161,13 @@ function extractToken(request: Request, url: URL): string | null {
   return null;
 }
 
-function checkAuth(env: Env, request: Request, url: URL): Response | null {
+async function checkAuth(env: Env, request: Request, url: URL): Promise<Response | null> {
   const expected = (env.SYNC_TOKEN || "").trim();
   if (!expected) {
     return jsonResponse(env, request, { ok: false, error: "server_token_not_configured" }, 500);
   }
   const provided = extractToken(request, url);
-  if (!provided || !constantTimeEquals(provided, expected)) {
+  if (!provided || !(await constantTimeEquals(provided, expected))) {
     return jsonResponse(env, request, { ok: false, error: "unauthorized" }, 401);
   }
   return null;
@@ -240,7 +282,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return jsonResponse(env, request, { ok: false, error: "not_found" }, 404);
   }
 
-  const authError = checkAuth(env, request, url);
+  const authError = await checkAuth(env, request, url);
   if (authError) return authError;
 
   // GET /v1/verify
@@ -313,7 +355,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     try {
       const payload = (await request.json()) as { mimeType?: string };
       if (typeof payload.mimeType === "string" && payload.mimeType.trim()) {
-        contentType = payload.mimeType.trim();
+        contentType = sanitizeBlobContentType(payload.mimeType);
       }
     } catch {
       // Optional body
@@ -377,10 +419,11 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (!request.body) {
         return jsonResponse(env, request, { ok: false, error: "empty_body" }, 400);
       }
-      const contentType =
+      const contentType = sanitizeBlobContentType(
         request.headers.get("X-Mkboard-Mime") ||
-        request.headers.get("Content-Type") ||
-        "application/octet-stream";
+          request.headers.get("Content-Type") ||
+          "application/octet-stream"
+      );
       const putResult = await env.SYNC_BUCKET.put(key, request.body, {
         httpMetadata: { contentType }
       });
@@ -396,7 +439,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       const head = await env.SYNC_BUCKET.head(key);
       if (!head) return new Response(null, { status: 404, headers: corsHeaders(env, request) });
       const headers = corsHeaders(env, request);
-      headers.set("Content-Type", head.httpMetadata?.contentType || "application/octet-stream");
+      applyBlobSecurityHeaders(headers, head.httpMetadata?.contentType || "application/octet-stream");
       headers.set("Content-Length", String(head.size));
       headers.set("Accept-Ranges", "bytes");
       headers.set("ETag", head.httpEtag);
@@ -420,7 +463,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         });
         if (!obj) return jsonResponse(env, request, { ok: false, error: "blob_not_found" }, 404);
         const headers = corsHeaders(env, request);
-        headers.set("Content-Type", head.httpMetadata?.contentType || "application/octet-stream");
+        applyBlobSecurityHeaders(headers, head.httpMetadata?.contentType || "application/octet-stream");
         headers.set("Content-Length", String(parsedRange.length));
         headers.set("Content-Range", `bytes ${parsedRange.offset}-${parsedRange.end}/${head.size}`);
         headers.set("Accept-Ranges", "bytes");
@@ -432,7 +475,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       const obj = await env.SYNC_BUCKET.get(key);
       if (!obj) return jsonResponse(env, request, { ok: false, error: "blob_not_found" }, 404);
       const headers = corsHeaders(env, request);
-      headers.set("Content-Type", obj.httpMetadata?.contentType || "application/octet-stream");
+      applyBlobSecurityHeaders(headers, obj.httpMetadata?.contentType || "application/octet-stream");
       headers.set("Content-Length", String(obj.size));
       headers.set("Accept-Ranges", "bytes");
       headers.set("ETag", obj.httpEtag);
@@ -475,8 +518,65 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       } catch {
         return jsonResponse(env, request, { ok: false, error: "invalid_json" }, 400);
       }
-      if (!incoming || typeof incoming.name !== "string" || !Array.isArray(incoming.shots)) {
+      if (
+        !incoming ||
+        typeof incoming.name !== "string" ||
+        !Array.isArray(incoming.shots) ||
+        incoming.shots.length > MAX_MANIFEST_SHOTS
+      ) {
         return jsonResponse(env, request, { ok: false, error: "invalid_manifest" }, 400);
+      }
+
+      const sanitizedShots: SyncedShot[] = [];
+      for (const rawShot of incoming.shots) {
+        if (!rawShot || typeof rawShot !== "object") {
+          return jsonResponse(env, request, { ok: false, error: "invalid_manifest_shot" }, 400);
+        }
+        const mediaList = Array.isArray(rawShot.media) ? rawShot.media : [];
+        const safeMedia: SyncedShotMedia[] = [];
+        for (const m of mediaList) {
+          if (!m || typeof m.hash !== "string" || !SHA256_RE.test(m.hash)) {
+            return jsonResponse(env, request, { ok: false, error: "invalid_media_hash" }, 400);
+          }
+          if (m.posterHash && (typeof m.posterHash !== "string" || !SHA256_RE.test(m.posterHash))) {
+            return jsonResponse(env, request, { ok: false, error: "invalid_poster_hash" }, 400);
+          }
+          safeMedia.push({
+            kind: m.kind === "video" ? "video" : "image",
+            hash: m.hash.toLowerCase(),
+            fileName: String(m.fileName || "").slice(0, 260),
+            mimeType: sanitizeBlobContentType(m.mimeType),
+            fileSize: Number.isFinite(m.fileSize) && m.fileSize >= 0 ? Math.round(m.fileSize) : 0,
+            posterHash: m.posterHash ? m.posterHash.toLowerCase() : null,
+            posterMimeType: m.posterMimeType ? sanitizeBlobContentType(m.posterMimeType) : null,
+            hasEmbeddedAudio: Boolean(m.hasEmbeddedAudio)
+          });
+        }
+        let safeAudio: SyncedShotAudio | null = null;
+        if (rawShot.audio) {
+          if (typeof rawShot.audio.hash !== "string" || !SHA256_RE.test(rawShot.audio.hash)) {
+            return jsonResponse(env, request, { ok: false, error: "invalid_audio_hash" }, 400);
+          }
+          safeAudio = {
+            source: rawShot.audio.source === "project-asset" ? "project-asset" : "elevenlabs-cache",
+            hash: rawShot.audio.hash.toLowerCase(),
+            fileName: String(rawShot.audio.fileName || "").slice(0, 260),
+            mimeType: sanitizeBlobContentType(rawShot.audio.mimeType),
+            fileSize: Number.isFinite(rawShot.audio.fileSize) && rawShot.audio.fileSize >= 0 ? Math.round(rawShot.audio.fileSize) : 0
+          };
+        }
+        sanitizedShots.push({
+          id: String(rawShot.id || "").slice(0, 120),
+          position: Number.isFinite(rawShot.position) ? Math.round(rawShot.position) : sanitizedShots.length + 1,
+          shotNumber: String(rawShot.shotNumber || "").slice(0, 40),
+          scene: String(rawShot.scene || "").slice(0, 40),
+          duration: String(rawShot.duration || "").slice(0, 40),
+          content: String(rawShot.content || ""),
+          note: String(rawShot.note || ""),
+          generationMethod: typeof rawShot.generationMethod === "string" ? rawShot.generationMethod.slice(0, 80) : undefined,
+          media: safeMedia,
+          audio: safeAudio
+        });
       }
 
       const now = new Date().toISOString();
@@ -487,16 +587,16 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       const manifest: SyncedProjectManifest = {
         schemaVersion: 1,
         projectId,
-        name: incoming.name.trim() || projectId,
-        icon: typeof incoming.icon === "string" && incoming.icon ? incoming.icon : "film",
-        imageRatio: typeof incoming.imageRatio === "string" && incoming.imageRatio ? incoming.imageRatio : "16:9",
+        name: incoming.name.trim().slice(0, 300) || projectId,
+        icon: typeof incoming.icon === "string" && incoming.icon ? incoming.icon.slice(0, 60) : "film",
+        imageRatio: typeof incoming.imageRatio === "string" && incoming.imageRatio ? incoming.imageRatio.slice(0, 16) : "16:9",
         coverHash: typeof incoming.coverHash === "string" && SHA256_RE.test(incoming.coverHash) ? incoming.coverHash.toLowerCase() : null,
-        coverMimeType: typeof incoming.coverMimeType === "string" ? incoming.coverMimeType : null,
+        coverMimeType: typeof incoming.coverMimeType === "string" ? sanitizeBlobContentType(incoming.coverMimeType) : null,
         updatedAt: typeof incoming.updatedAt === "string" ? incoming.updatedAt : now,
         syncedAt: now,
         revision,
-        shotCount: incoming.shots.length,
-        shots: incoming.shots as SyncedShot[]
+        shotCount: sanitizedShots.length,
+        shots: sanitizedShots
       };
 
       await env.SYNC_BUCKET.put(manifestKey(projectId), JSON.stringify(manifest), {
