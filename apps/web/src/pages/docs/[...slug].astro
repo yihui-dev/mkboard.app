@@ -1,14 +1,15 @@
 ---
 import { getCollection, render } from "astro:content";
 import type { CollectionEntry } from "astro:content";
-import { BookOpen, Download, PlayCircle } from "lucide-react";
+import type { MarkdownHeading } from "astro";
+import { ArrowUpRight, BookOpen, Cpu, Download, PlayCircle, Smartphone } from "lucide-react";
 import DownloadContent from "../../components/DownloadContent.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import {
   getDocsNavigation,
   type DocsContentSlug
 } from "../../lib/docs-source";
-import { getLocaleFromRequest, localizePath, type Locale } from "../../lib/i18n";
+import { GITHUB_REPO_URL, getLocaleFromRequest, localizePath, type Locale } from "../../lib/i18n";
 
 type Props = {
   slug?: string;
@@ -29,7 +30,7 @@ if (normalizedSlug === "intro") {
 const contentSlug = normalizeDocsSlug(normalizedSlug);
 
 if (!contentSlug) {
-  return Astro.redirect(localizePath("/", locale), 302);
+  return Astro.redirect(localizePath("/docs", locale), 302);
 }
 
 const entries: CollectionEntry<"docs">[] = await getCollection("docs");
@@ -41,56 +42,64 @@ if (!entry) {
   return Astro.redirect(localizePath("/", locale), 302);
 }
 
-const { Content } = await render(entry);
+const { Content, headings } = await render(entry);
+const tocHeadings: MarkdownHeading[] = headings.filter((h: MarkdownHeading) => h.depth === 2 || h.depth === 3);
 const navigation = getDocsNavigation(locale);
 const currentNavigationIndex = navigation.findIndex((item) => item.contentSlug === contentSlug);
 const previousNavigationItem = currentNavigationIndex > 0 ? navigation[currentNavigationIndex - 1] : null;
 const nextNavigationItem = currentNavigationIndex >= 0 && currentNavigationIndex < navigation.length - 1 ? navigation[currentNavigationIndex + 1] : null;
-const windowsAvailable = Boolean(import.meta.env.PUBLIC_WINDOWS_DOWNLOAD_URL);
+
 const docsCopy = {
   zh: {
     closeImagePreview: "关闭图片预览",
-    footerLabel: "文档页脚导航",
-    imagePreviewLabel: "文档图片预览",
-    installDownloadBody: windowsAvailable ? "请选择 Apple 芯片（M 系列）Mac 或 Windows 10/11 x64 完整安装包。" : "当前先下载 Apple 芯片（M 系列）Mac 安装包。Windows 版开放后，这里会同步更新。",
-    installDownloadTitle: "1. 下载",
-    installIntro: "按下面顺序准备环境。安装完成后回到 MkBoard 的“本机 CLI 配置连接”页面，点击顶部“重新扫描”即可。",
-    installTitle: "安装教程",
-    previous: "上一篇",
-    next: "下一篇",
-    sidebarLabel: "文档导航",
-    sidebarTitle: "MkBoard 文档"
+    footerLabel: "文档章节翻页",
+    imagePreviewLabel: "文档图片放大预览",
+    installDownloadBody:
+      "所有桌面端正式安装包统一发布在 GitHub Releases：支持 macOS（Apple Silicon & Intel 官方签名与公证）、Windows 10/11 x64 与 Linux x86_64。",
+    installDownloadTitle: "1. 下载桌面端安装包",
+    previous: "上一章",
+    next: "下一章",
+    sidebarLabel: "文档章节导航",
+    sidebarTitle: "使用手册",
+    tocLabel: "本页目录",
+    githubIssues: "在 GitHub 提交反馈"
   },
   en: {
     closeImagePreview: "Close image preview",
-    footerLabel: "Documentation footer navigation",
+    footerLabel: "Documentation pagination",
     imagePreviewLabel: "Documentation image preview",
-    installDownloadBody: windowsAvailable ? "Choose the full installer for Apple silicon Mac or Windows 10/11 x64." : "Download the Apple silicon Mac installer for now. This section will be updated when the Windows build is available.",
-    installDownloadTitle: "1. Download",
-    installIntro: "Prepare the environment in this order. After each step, return to MkBoard's local CLI settings page and click the top-level \"Rescan\" button.",
-    installTitle: "Installation Guide",
+    installDownloadBody:
+      "Official desktop installers are published on GitHub Releases for macOS (Apple Silicon & Intel, Apple signed & notarized), Windows 10/11 x64, and Linux x86_64.",
+    installDownloadTitle: "1. Download the Desktop Installer",
     previous: "Previous",
     next: "Next",
-    sidebarLabel: "Documentation navigation",
-    sidebarTitle: "MkBoard Docs"
+    sidebarLabel: "Documentation chapters",
+    sidebarTitle: "Documentation",
+    tocLabel: "On this page",
+    githubIssues: "Report an issue on GitHub"
   }
 } as const;
+
 const copy = docsCopy[locale];
-const docsNavigationIcons = {
+const docsNavigationIcons: Record<DocsContentSlug, typeof BookOpen> = {
   intro: BookOpen,
   install: Download,
-  start: PlayCircle
-} as const;
+  start: PlayCircle,
+  agents: Cpu,
+  workflow: Smartphone
+};
 
 function normalizeDocsSlug(slug: string): DocsContentSlug | null {
   if (slug === "") return "intro";
   if (slug === "install") return "install";
   if (slug === "start") return "start";
+  if (slug === "agents") return "agents";
+  if (slug === "workflow") return "workflow";
   return null;
 }
 
-function docSlug(entry: CollectionEntry<"docs">) {
-  const fileName = entry.filePath?.split("/").pop() ?? entry.id;
+function docSlug(candidate: CollectionEntry<"docs">) {
+  const fileName = candidate.filePath?.split("/").pop() ?? candidate.id;
   return fileName.replace(/\.mdx?$/u, "").replace(/\.(zh|en)$/u, "");
 }
 
@@ -103,7 +112,7 @@ function docPath(path: string | undefined, activeLocale: Locale) {
 const ctaHref = docPath(entry.data.ctaHref, locale);
 ---
 
-<BaseLayout title={entry.data.title} description={entry.data.description}>
+<BaseLayout title={`${entry.data.title} - MkBoard Docs`} description={entry.data.description}>
   <div class="docs-shell">
     <aside class="docs-sidebar" aria-label={copy.sidebarLabel}>
       <div class="docs-sidebar-header">
@@ -111,7 +120,7 @@ const ctaHref = docPath(entry.data.ctaHref, locale);
       </div>
       <nav class="docs-sidebar-nav">
         {
-          navigation.map((item) => {
+          navigation.map((item, idx) => {
             const Icon = docsNavigationIcons[item.contentSlug];
 
             return (
@@ -120,13 +129,19 @@ const ctaHref = docPath(entry.data.ctaHref, locale);
                 href={item.href}
                 aria-current={item.contentSlug === contentSlug ? "page" : undefined}
               >
-                <Icon className="docs-sidebar-icon" size={17} strokeWidth={2.35} aria-hidden="true" />
-                <span>{item.label}</span>
+                <Icon className="docs-sidebar-icon" size={16} strokeWidth={2.1} aria-hidden="true" />
+                <span>{idx + 1}. {item.label}</span>
               </a>
             );
           })
         }
       </nav>
+      <div class="docs-sidebar-support">
+        <a href={`${GITHUB_REPO_URL}/issues`} target="_blank" rel="noopener noreferrer">
+          <span>{copy.githubIssues}</span>
+          <ArrowUpRight size={14} strokeWidth={2.2} aria-hidden="true" />
+        </a>
+      </div>
     </aside>
 
     <article class="docs-page">
@@ -140,9 +155,7 @@ const ctaHref = docPath(entry.data.ctaHref, locale);
       <div class="docs-markdown">
         {contentSlug === "install" ? (
           <>
-            <h2>{copy.installTitle}</h2>
-            <p>{copy.installIntro}</p>
-            <h3>{copy.installDownloadTitle}</h3>
+            <h2 id="download-installer">{copy.installDownloadTitle}</h2>
             <p>{copy.installDownloadBody}</p>
             <DownloadContent locale={locale} variant="embedded" />
           </>
@@ -166,6 +179,19 @@ const ctaHref = docPath(entry.data.ctaHref, locale);
         ) : null}
       </footer>
     </article>
+
+    {tocHeadings.length > 0 ? (
+      <aside class="docs-toc" aria-label={copy.tocLabel}>
+        <div class="docs-toc-title">{copy.tocLabel}</div>
+        <nav class="docs-toc-list">
+          {tocHeadings.map((h) => (
+            <a class:list={["docs-toc-link", { "is-sub": h.depth === 3 }]} href={`#${h.slug}`}>
+              {h.text}
+            </a>
+          ))}
+        </nav>
+      </aside>
+    ) : null}
   </div>
 
   <div class="docs-image-lightbox" data-docs-image-lightbox hidden aria-hidden="true">
@@ -227,7 +253,7 @@ const ctaHref = docPath(entry.data.ctaHref, locale);
   }
 
   docsImages.forEach((image) => {
-    if (!(image instanceof HTMLImageElement) || image.closest(".download-hero")) return;
+    if (!(image instanceof HTMLImageElement) || image.closest(".github-release-box")) return;
 
     image.setAttribute("role", "button");
     image.setAttribute("tabindex", "0");

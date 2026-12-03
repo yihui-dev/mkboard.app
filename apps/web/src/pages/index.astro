@@ -1,206 +1,385 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { getLocaleFromRequest, localizePath } from "../lib/i18n";
 import {
+  GITHUB_RELEASES_URL,
+  getLocaleFromRequest,
+  localizePath
+} from "../lib/i18n";
+import {
+  ArrowUpRight,
+  BookOpen,
   ChevronDown,
-  Download,
-  FileText,
-  Image as ImageIcon,
-  Monitor,
-  MonitorDown,
-  Table as TableIcon,
+  Cpu,
+  KeyRound,
+  Layers
 } from "lucide-react";
 
 const locale = getLocaleFromRequest(Astro.request, Astro.url);
-const windowsAvailable = Boolean(import.meta.env.PUBLIC_WINDOWS_DOWNLOAD_URL);
 
 const copyMap = {
   zh: {
-    title: "MkBoard - 自媒体 AI 视频 Agent，拆脚本并生成 B-roll 视频",
-    description: "MkBoard 是专属自媒体人的桌面端 AI 视频 Agent，能智能拆出口播、剧情、课程和广告脚本里的 A-roll / B-roll 镜头，并用 Seedance、ChatGPT Image 等模型生成图片和 B-roll 视频素材。",
-    keywords: ["自媒体 AI 视频 Agent", "AI B-roll 视频生成", "短视频 B-roll", "AI 分镜 Agent", "视频脚本拆分镜头", "Seedance 视频生成", "ChatGPT Image", "MkBoard"],
-    heroAria: "MkBoard 自媒体剪辑 Agent",
-    heroBadge: "AI 视频 Agent",
-    heroTitle: "专为自媒体而生的分镜制作Agent",
-    heroTitleLines: ["专为自媒体而生的", "分镜制作Agent"],
-    heroLead: "导入脚本，AI 会理解内容节奏，智能拆出 A-roll / B-roll 镜头，并生成可继续剪辑的视频素材。",
-    primaryCta: "下载客户端",
-    floatLeft: ["角色参考", "A-ROLL"],
-    floatRight: ["画面参考", "B-ROLL"],
-    previewAria: "MkBoard macOS 应用界面示意",
-    heroImage: "/images/landing/hero-ai-storyboard-video-draft.webp",
-    heroImageAlt: "MkBoard 自媒体 AI 视频 Agent 界面，包含脚本、B-roll 分镜卡片和 AI 视频生成时间线",
-    previewTitle: "雨夜重逢 · MkBoard",
-    problem: {
-      aria: "创作痛点",
-      badge: "创作卡点",
-      title: "视频卡点在哪？",
-      body: "从脚本到 B-roll，最难的是把镜头、提示词和素材串起来。",
-      items: [
-        { title: "脚本缺画面", body: "口播写完了，每段该补什么 B-roll 还要重新想。", image: "/images/landing/problem-long-scripts-icon.svg", imageAlt: "长脚本被拆成 B-roll 镜头卡片的 Notion 风格图标插画" },
-        { title: "工具太分散", body: "拆镜头、写提示词、生成视频常常分散在不同工具里。", image: "/images/landing/problem-scattered-assets-icon.svg", imageAlt: "分散的 AI 生成任务被整理进分镜板的 Notion 风格图标插画" },
-        { title: "素材难归位", body: "生成结果如果不绑定镜头，剪辑时很难追踪和替换。", image: "/images/landing/problem-slow-feedback-icon.svg", imageAlt: "AI 生成素材回到视频剪辑时间线的 Notion 风格图标插画" }
-      ]
-    },
+    title: "MkBoard — 开源、本地优先的 AI 视频分镜与动态图形工作台",
+    description:
+      "MkBoard 是基于 Apache-2.0 开源的桌面端 AI 视频分镜工作台。连接本机 Codex CLI、Claude Code 等 Agent 拆解 A-Roll / B-Roll 镜头，内置 4K HyperFrames 渲染引擎，支持本地 BYOK 生图生视频、ElevenLabs v4 配音连播与手机端同步审片。",
+    keywords: [
+      "MkBoard",
+      "开源 AI 分镜工具",
+      "AI 视频分镜工作台",
+      "B-roll 视频生成",
+      "HyperFrames 动态图形",
+      "本地优先 BYOK",
+      "Codex CLI",
+      "Claude Code",
+      "ElevenLabs v4"
+    ],
+    heroAria: "MkBoard 开源 AI 视频分镜工作台",
+    heroBadge: "Apache-2.0 开源 · 本地优先 · BYOK",
+    heroTitle: "开源 AI 视频分镜与动态图形工作台",
+    heroTitleLines: ["开源 AI 视频分镜", "与动态图形工作台"],
+    heroLead:
+      "导入脚本，连接本机 CLI Agent 智能拆解 A-Roll / B-Roll 镜头；内置 4K 动态图形引擎，直连你自己的生图、生视频与 ElevenLabs v4 配音密钥，让每一镜都可控可改。",
+    primaryCta: "前往 GitHub 下载",
+    secondaryCta: "查看图文视频教程",
+    heroMeta: "支持 macOS（Apple Silicon & Intel 官方签名公证）· Windows 10/11 · Linux · 免费开源无内购",
+    previewAria: "MkBoard 桌面端实机操作演示视频",
+    previewTitle: "MkBoard Studio · Real Product Walkthrough",
+    previewTag: "v0.3.3",
     workflow: {
-      aria: "MkBoard Agent 工作流",
-      badge: "工作流",
-      title: "从脚本到分镜再到剪辑",
-      body: "AI 先理解内容和节奏，拆出需要生成的镜头，再生成图片与 B-roll 视频素材。",
+      aria: "MkBoard 四步实机使用流程",
+      badge: "实机教程 · 四步上手",
+      title: "从原始脚本到全屏审片，四步看懂怎么用",
+      body: "以下均为 MkBoard 桌面端真实界面（点击任意截图可放大查看高清细节）。",
       items: [
-        { step: "01", title: "放入脚本", body: "口播、剧情、课程段落或广告卖点。", image: "/images/landing/workflow-add-script.webp", imageAlt: "脚本文档进入桌面端自媒体分镜Agent的 Notion 风格插画" },
-        { step: "02", title: "智能拆镜头", body: "识别 A-roll、B-roll、画面意图和节奏。", image: "/images/landing/workflow-generate-storyboard.webp", imageAlt: "桌面端自媒体 AI 视频 Agent 智能拆出 A-roll 和 B-roll 镜头卡片的 Notion 风格插画" },
-        { step: "03", title: "生成 B-roll", body: "用 Seedance、ChatGPT Image 生成镜头素材。", image: "/images/landing/workflow-create-video-draft.webp", imageAlt: "分镜卡片通过 Seedance 和 ChatGPT Image 生成 B-roll 视频素材的 Notion 风格插画" },
-        { step: "04", title: "进入剪辑", body: "生成结果按镜头回到项目，继续剪辑成片。", image: "/images/landing/workflow-keep-refining.webp", imageAlt: "桌面端自媒体 AI 视频 Agent 中按镜头素材继续剪辑视频的 Notion 风格插画" }
+        {
+          step: "01",
+          title: "新建本地项目与多比例封面",
+          body: "输入项目名，可选上传 16:9 / 4:3 / 3:4 / 9:16 / 1:1 自定义封面，从 4 套核心分镜模板与解析 Skill 中一键初始化工程。",
+          image: "/images/screenshots/02-create-project.webp",
+          imageAlt: "MkBoard 新建项目弹窗真实截图：自定义多比例封面与核心分镜模板"
+        },
+        {
+          step: "02",
+          title: "输入脚本并切换本机 CLI Agent",
+          body: "在 Script 页编写或粘贴文稿，右侧对话栏通过极简双栏切换器调用 Codex CLI、Claude Code、Antigravity 等本机 Agent 润色与拆镜。",
+          image: "/images/screenshots/04-agent-model-switcher.webp",
+          imageAlt: "MkBoard 脚本编辑与双栏 CLI Agent 模型切换器真实截图"
+        },
+        {
+          step: "03",
+          title: "结构化 A-Roll / B-Roll 分镜表",
+          body: "自动划分出镜主画面与辅助镜头，按镜绑定内置 4K HyperFrames 动态图形或本地 BYOK 生成的图片与视频，支持单镜随时微调。",
+          image: "/images/screenshots/05-storyboard-table.webp",
+          imageAlt: "MkBoard A-Roll 与 B-Roll 分镜表格视图真实截图"
+        },
+        {
+          step: "04",
+          title: "全屏音画连播审片与一键导出",
+          body: "进入 Present 全屏舞台，结合 ElevenLabs v4 配音进行 1x/2x 零跳帧跨镜连播，确认节奏后从 Assets 导出至剪辑软件。",
+          image: "/images/screenshots/06-presentation-preview.webp",
+          imageAlt: "MkBoard 全屏音画同轴分镜演示模式真实截图"
+        }
       ]
     },
     features: {
-      aria: "MkBoard 功能",
-      badge: "Agent 核心能力",
-      title: "AI 理解脚本并生成 B-roll 视频",
-      body: "MkBoard 的 Agent 会理解脚本，自动拆分脚本，并通过 AI 模型生成你想要的 B-roll 画面",
+      aria: "核心工作流实机演示",
+      badge: "实机录屏演示",
+      title: "真实录屏：可控的分镜拆解与零跳帧审片体验",
+      body: "告别一次性抽卡黑盒，每一镜提示词、动态图形、配音和导出资产都清晰归位。",
       items: [
-        { title: "智能拆分镜头", body: "输入选题、脚本或想法，AI 会判断内容结构、口播段落、B-roll 画面和节奏，不是机械切段。", image: "/images/landing/feature-ai-storyboard-generation.webp", imageAlt: "脚本被 AI 智能拆成 A-roll 和 B-roll 镜头卡片的桌面端产品插画", className: "feature-card feature-card-large" },
-        { title: "AI 生成 B-roll 视频", body: "按镜头生成图片、B-roll 和视频素材，让分镜直接推进到可剪辑素材。", image: "/images/landing/feature-ai-video-draft-editing.webp", imageAlt: "分镜卡片生成 B-roll 视频素材并进入剪辑时间线的桌面端产品插画", className: "feature-card accent" }
+        {
+          title: "多 CLI Agent 协同拆镜与单镜精修",
+          body: "直接复用本机已登录的 Codex CLI、Claude Code、Antigravity、Cursor Agent、OpenCode 与 Kimi CLI，支持受控确认（Supervised）或自动落盘（Auto-Apply）改镜。",
+          video: "/videos/demo-storyboard-agent.mp4",
+          poster: "/images/screenshots/03-script-editor-agent.webp",
+          className: "feature-card"
+        },
+        {
+          title: "ElevenLabs v4 零跳帧连播与资产归档",
+          body: "支持任意进度点点击续播、跨镜首帧无缝起播，并在 Assets 面板按 Images / Videos / Audio 一键筛选导出到 ChatCut、CapCut、Premiere 或 Final Cut Pro。",
+          video: "/videos/demo-preview-export.mp4",
+          poster: "/images/screenshots/06-presentation-preview.webp",
+          className: "feature-card"
+        }
       ]
     },
-    audience: {
-      aria: "MkBoard 适合谁",
-      badge: "适合谁",
-      title: "适合哪类自媒体？",
-      body: "MkBoard 不把你限制在专业影视流程里。它更适合自媒体人和小团队，让 Agent 判断“这段要拍什么、要生成什么视频、要给谁看”。",
+    gallery: {
+      aria: "工作台与本地配置全览",
+      badge: "真实界面全览",
+      title: "开箱即用的本地引擎、BYOK 密钥与手机同步",
+      body: "无云端账号锁定，所有核心能力均在桌面端本地设置页透明管理。",
       items: [
-        { title: "短视频自媒体", body: "让 Agent 拆出开场、转折、证明和收尾，并补上 B-roll 视频。", image: "/images/landing/audience-short-form-creators.webp", imageAlt: "短视频创作者整理 B-roll 视频镜头卡片的 Notion 风格插画" },
-        { title: "口播与知识博主", body: "按讲解内容生成示意画面、补充镜头和 B-roll 视频。", image: "/images/landing/audience-course-creators.webp", imageAlt: "课程作者规划口播和 B-roll 视频的 Notion 风格插画" },
-        { title: "动画与剧情账号", body: "整理角色、场景和动作，再生成对应镜头视频素材。", image: "/images/landing/audience-animation-makers.webp", imageAlt: "动画作者整理角色和场景并生成视频镜头的 Notion 风格插画" },
-        { title: "产品与广告内容", body: "把卖点和场景拆成镜头，生成可剪辑的视频素材。", image: "/images/landing/audience-product-ad-teams.webp", imageAlt: "产品与广告团队讨论 AI 生成视频镜头的 Notion 风格插画" }
+        {
+          title: "本机 CLI 扫描与内置 4K 运行时",
+          body: "自动识别本机 Agent、开启双向 MCP 桥接，安装包内置 HyperFrames + Chrome + FFmpeg。",
+          image: "/images/screenshots/08-settings-agents-runtime.webp",
+          imageAlt: "MkBoard 设置页：本地 CLI Agent 扫描与内置 4K 视频运行时检测"
+        },
+        {
+          title: "本地 BYOK 多模态模型密钥",
+          body: "0600 权限本地保存 OpenAI、Google Gemini、KIE（Seedance）密钥，本机直连上游官方接口。",
+          image: "/images/screenshots/09-settings-byok-keys.webp",
+          imageAlt: "MkBoard 设置页：本地 BYOK 模型 API Key 管理"
+        },
+        {
+          title: "ElevenLabs v4 配音音色工坊",
+          body: "支持按语种、口音与场景筛选试听音色，本地按模型缓存音频避免重复消耗字符。",
+          image: "/images/screenshots/10-settings-voice-studio.webp",
+          imageAlt: "MkBoard 设置页：ElevenLabs v4 音色筛选与默认配音管理"
+        },
+        {
+          title: "自托管 Cloudflare R2 手机同步",
+          body: "接入你自己的 Cloudflare R2 Worker，扫码即可将分镜画面与配音增量同步至手机审片。",
+          image: "/images/screenshots/11-settings-cloud-sync.webp",
+          imageAlt: "MkBoard 设置页：自托管 Cloudflare R2 手机端扫码同步审片"
+        }
       ]
-    },
-    finalCta: {
-      aria: "立即下载 MkBoard",
-      title: "立即下载 MkBoard",
-      body: "导入脚本，让 AI Agent 来帮你制作分镜",
-      cta: "立即下载"
     },
     seo: {
-      aria: "自媒体 AI 视频 Agent 选型说明",
-      badge: "选型建议",
-      title: "让脚本变成可剪辑素材",
+      aria: "开源本地优先架构",
+      badge: "架构底座",
+      title: "纯粹的本地优先与开源工程设计",
       items: [
-        { title: "会理解脚本", body: "能判断 A-roll、B-roll、节奏和画面意图。" },
-        { title: "能调用模型", body: "把镜头交给 Seedance、ChatGPT Image 等模型生成。" },
-        { title: "能生成视频", body: "不止停在静态分镜，还能生成 B-roll 视频素材。" }
+        {
+          title: "100% 本地存储与 BYOK",
+          body: "无云端账号、无订阅墙、无积分抽成。工程目录与 SQLite 数据库完全保存在本机，断网亦可随时查阅与编辑。"
+        },
+        {
+          title: "开放的 CLI 与双向 MCP 生态",
+          body: "不仅内置多 CLI Agent 调度，还提供 stdio 与 Streamable HTTP /mcp 接口供外部自动化工作流读写分镜。"
+        },
+        {
+          title: "跨平台签名安装包开箱即用",
+          body: "macOS 双架构（Apple Silicon & Intel）官方签名公证，Windows 10/11 与 Linux 完整打包，免装 Node 与 FFmpeg。"
+        }
       ]
     },
     faqAria: "常见问题",
     faqBadge: "FAQ",
     faqTitle: "常见问题",
     faqItems: [
-      { question: "MkBoard 里的 Agent 会做什么？", answer: "它会读取口播、剧情、课程或广告脚本，智能拆成 A-roll / B-roll 镜头，并用 Seedance、ChatGPT Image 等模型生成图片和 B-roll 视频素材。" },
-      { question: "Agent 会替我一次做完整个视频吗？", answer: "不会把创作变成黑盒。MkBoard 先把脚本变成可控镜头，再生成可剪辑的 B-roll 视频素材，你可以继续调整镜头、素材、节奏和版本。" },
-      { question: "不会画画也能使用这个 Agent 吗？", answer: "可以。你用文字描述内容，AI 会拆出适合生成的镜头，并继续生成图片或 B-roll 视频素材。" },
-      { question: "为什么 Agent 要放在桌面端？", answer: "自媒体内容经常涉及大量本地素材、长文脚本和反复调整。桌面端更适合让 Agent 稳定读取、整理和预览项目上下文。" },
-      { question: "可以把 Agent 生成的分镜交给团队继续用吗？", answer: "可以。你可以把分镜结构、脚本和素材整理在同一个项目里，再按后续交付需要导出或继续制作。" },
-      { question: "目前支持哪些桌面端系统？", answer: windowsAvailable ? "当前支持 Apple 芯片（M 系列）Mac 和 Windows 10/11 x64。Intel 芯片 Mac 暂不支持。" : "当前仅开放 Apple 芯片（M 系列）Mac。Intel 芯片 Mac 暂不支持，Windows 版 Coming Soon，当前暂不开放下载。" }
+      {
+        question: "MkBoard 收费吗？需要注册账号或充值积分吗？",
+        answer:
+          "完全免费且基于 Apache-2.0 协议开源。MkBoard 不设云端账号、付费订阅或积分包；你只需在本机连接已有的 CLI Agent 或填入自己的模型 API Key（BYOK），按上游官方接口实际用量自行结算。"
+      },
+      {
+        question: "目前支持哪些操作系统？macOS 会弹未签名提示吗？",
+        answer:
+          "支持 macOS（Apple Silicon M 系列与 Intel 双架构）、Windows 10/11（x64）以及 Linux（x86_64 AppImage / deb）。GitHub Releases 发布的官方 macOS 安装包均已完成 Apple Developer ID 签名与公证，可直接安装打开。"
+      },
+      {
+        question: "支持接入哪些本地 AI Agent 与生成模型？",
+        answer:
+          "本地 Agent 支持 Codex CLI、Claude Code、Antigravity、Cursor Agent、OpenCode 与 Kimi CLI，并提供标准 MCP 接口；媒体与配音支持配置 OpenAI（GPT Image）、Google Gemini、KIE（Seedance）及 ElevenLabs（默认 eleven_v4）密钥。"
+      },
+      {
+        question: "还需要自己安装 Node.js、FFmpeg 或 Chrome 吗？",
+        answer:
+          "不需要。完整安装包已内置 HyperFrames CLI、Chrome Headless Shell、FFmpeg 与 ffprobe（Windows 版同时内置 Node.js 22），开箱即可直接渲染 4K 动态图形与处理音视频。"
+      },
+      {
+        question: "做好的分镜如何在手机上预览，或导入剪辑软件？",
+        answer:
+          "桌面端可一键开启全屏音画连播，也可通过局域网扫码或自托管 Cloudflare R2 增量同步到手机审片；确认后在 Assets 面板一键导出素材，直接拖入 ChatCut、剪映/CapCut、Premiere 或 Final Cut Pro。"
+      }
     ],
-    structuredDescription: windowsAvailable ? "MkBoard 是专属自媒体人的桌面端 AI 视频 Agent，支持 Apple 芯片（M 系列）Mac 和 Windows 10/11 x64，用于智能拆解口播、剧情、课程和广告脚本里的 A-roll / B-roll 镜头，并生成图片和 B-roll 视频素材。" : "MkBoard 是专属自媒体人的桌面端 AI 视频 Agent，当前开放 Apple 芯片（M 系列）Mac，用于智能拆解口播、剧情、课程和广告脚本里的 A-roll / B-roll 镜头，并通过 Seedance、ChatGPT Image 等模型生成图片和 B-roll 视频素材。Windows 版 Coming Soon。"
+    finalCta: {
+      aria: "前往 GitHub 下载 MkBoard",
+      title: "立即在本地开启你的 AI 分镜工作台",
+      body: "前往 GitHub Releases 获取最新跨平台安装包，或阅读完整的五步实机使用教程。",
+      primaryCta: "前往 GitHub Releases 下载",
+      secondaryCta: "阅读完整文档",
+      closePreview: "关闭图片预览",
+      previewLabel: "界面大图预览"
+    },
+    structuredDescription:
+      "MkBoard 是基于 Apache-2.0 开源的跨平台本地优先 AI 视频分镜工作台，支持 macOS（Apple Silicon & Intel）、Windows 与 Linux，集成多 CLI Agent、内置 4K HyperFrames 渲染引擎、本地 BYOK 多模型生图生视频与 ElevenLabs v4 配音审片。"
   },
   en: {
-    title: "MkBoard - Storyboard Agent Built for Content Creators",
-    description: "MkBoard is a desktop storyboard Agent built for content creators. Import a script and the AI understands pacing, plans A-roll and B-roll shots, and generates editable images and B-roll video assets with Seedance and ChatGPT Image.",
-    keywords: ["storyboard agent for content creators", "AI B-roll video generator", "short-form B-roll", "AI storyboard agent", "script to video shots", "Seedance video generation", "ChatGPT Image", "MkBoard"],
-    heroAria: "MkBoard creator storyboard Agent",
-    heroBadge: "AI Video Agent",
-    heroTitle: "A Storyboard Agent Built for Content Creators",
-    heroTitleLines: ["A Storyboard Agent", "Built for Content Creators"],
-    heroLead: "Import a script. The AI understands the pacing, plans A-roll and B-roll shots, and generates video assets you can keep editing.",
-    primaryCta: "Download app",
-    floatLeft: ["Character refs", "A-ROLL"],
-    floatRight: ["Scene refs", "B-ROLL"],
-    previewAria: "MkBoard macOS app interface preview",
-    heroImage: "/images/landing/hero-ai-storyboard-video-draft.webp",
-    heroImageAlt: "MkBoard creator AI video Agent interface with script notes, B-roll shot cards, and an AI video generation timeline",
-    previewTitle: "Rainy Reunion · MkBoard",
-    problem: {
-      aria: "Creative pain points",
-      badge: "Creative bottlenecks",
-      title: "Where video work gets stuck",
-      body: "From script to B-roll, the hard part is keeping shots, prompts, and assets connected.",
-      items: [
-        { title: "Scripts lack visuals", body: "Once narration is written, every segment still needs the right B-roll.", image: "/images/landing/problem-long-scripts-icon.svg", imageAlt: "Notion-style icon illustration of a long script becoming B-roll shot cards" },
-        { title: "Tools are scattered", body: "Shot planning, prompt writing, and video generation often happen in separate tools.", image: "/images/landing/problem-scattered-assets-icon.svg", imageAlt: "Notion-style icon illustration of scattered AI generation tasks being organized into a storyboard board" },
-        { title: "Assets lose their place", body: "If generated results are not tied to shots, they are hard to track and replace during editing.", image: "/images/landing/problem-slow-feedback-icon.svg", imageAlt: "Notion-style icon illustration of AI generated assets returning to a video editing timeline" }
-      ]
-    },
+    title: "MkBoard — Open-Source, Local-First AI Storyboard & Motion Studio",
+    description:
+      "MkBoard is an Apache-2.0 open-source desktop AI storyboard studio. Connect Codex CLI or Claude Code to split A-Roll & B-Roll shots, render 4K motion graphics out of the box, run local BYOK image/video models, and preview synced ElevenLabs v4 voiceovers.",
+    keywords: [
+      "MkBoard",
+      "open source AI storyboard",
+      "AI B-roll generator",
+      "local-first video agent",
+      "BYOK storyboard studio",
+      "HyperFrames motion graphics",
+      "Codex CLI",
+      "Claude Code",
+      "ElevenLabs v4"
+    ],
+    heroAria: "MkBoard open-source AI storyboard studio",
+    heroBadge: "Apache-2.0 Open Source · Local-First · BYOK",
+    heroTitle: "Open-Source AI Storyboard & Motion Video Studio",
+    heroTitleLines: ["Open-Source AI Storyboard", "& Motion Video Studio"],
+    heroLead:
+      "Import your script, connect your local CLI Agent to split A-Roll and B-Roll shots, and turn text into editable 4K motion graphics, BYOK AI video assets, and ElevenLabs v4 synced previews.",
+    primaryCta: "Download on GitHub",
+    secondaryCta: "Read Step-by-Step Guide",
+    heroMeta: "macOS (Apple Silicon & Intel, signed & notarized) · Windows 10/11 · Linux · 100% Free & Open Source",
+    previewAria: "MkBoard live desktop studio walkthrough video",
+    previewTitle: "MkBoard Studio · Real Product Walkthrough",
+    previewTag: "v0.3.3",
     workflow: {
-      aria: "MkBoard Agent workflow",
-      badge: "Workflow",
-      title: "From Script to B-roll Video, Then Edit",
-      body: "The AI first understands the content and pacing, finds the shots that need generation, then creates image and B-roll video assets.",
+      aria: "How MkBoard works in four steps",
+      badge: "How It Works · 4 Steps",
+      title: "From raw script to synced presentation in four clear steps",
+      body: "Every screen below is captured directly from MkBoard Desktop v0.3.3 (click any screenshot to zoom in).",
       items: [
-        { step: "01", title: "Add the script", body: "Talking-head scripts, story scenes, course segments, or ad points.", image: "/images/landing/workflow-add-script.webp", imageAlt: "Notion-style illustration of a script document entering a desktop storyboard app" },
-        { step: "02", title: "Split shots intelligently", body: "Detect A-roll, B-roll, visual intent, and pacing.", image: "/images/landing/workflow-generate-storyboard.webp", imageAlt: "Notion-style illustration of a desktop AI video Agent intelligently planning A-roll and B-roll shot cards" },
-        { step: "03", title: "Generate B-roll", body: "Use Seedance and ChatGPT Image to generate shot assets.", image: "/images/landing/workflow-create-video-draft.webp", imageAlt: "Notion-style illustration of storyboard cards generating B-roll video assets with Seedance and ChatGPT Image" },
-        { step: "04", title: "Move into editing", body: "Generated assets return to the right shots so you can keep editing.", image: "/images/landing/workflow-keep-refining.webp", imageAlt: "Notion-style illustration of a creator AI video Agent continuing editing from generated shot assets" }
+        {
+          step: "01",
+          title: "Create a local project & custom cover",
+          body: "Name your project, optionally upload a custom cover (16:9, 4:3, 3:4, 9:16, or 1:1), and pick from 4 core templates and parsing skills.",
+          image: "/images/screenshots/02-create-project.webp",
+          imageAlt: "Real MkBoard Create Project dialog showing multi-ratio cover upload and core templates"
+        },
+        {
+          step: "02",
+          title: "Draft your script & pick a local CLI Agent",
+          body: "Write or paste narration in the Script tab while switching between Codex CLI, Claude Code, Antigravity, and Cursor in the two-pane picker.",
+          image: "/images/screenshots/04-agent-model-switcher.webp",
+          imageAlt: "Real MkBoard Script workspace with two-pane CLI Agent and model switcher"
+        },
+        {
+          step: "03",
+          title: "Build & refine A-Roll / B-Roll shots",
+          body: "Parse scripts into structured shot rows, render 4K HyperFrames motion cards locally, or run BYOK image/video models shot by shot.",
+          image: "/images/screenshots/05-storyboard-table.webp",
+          imageAlt: "Real MkBoard Storyboard table view with A-Roll and B-Roll thumbnails and prompts"
+        },
+        {
+          step: "04",
+          title: "Preview synced voiceover & export to NLE",
+          body: "Open Present for 1x/2x zero-jump playback synced with ElevenLabs v4 narration, then export clean assets straight to your editor.",
+          image: "/images/screenshots/06-presentation-preview.webp",
+          imageAlt: "Real MkBoard full-screen presentation stage with shot filmstrip and synced controls"
+        }
       ]
     },
     features: {
-      aria: "MkBoard features",
-      badge: "Core Agent capabilities",
-      title: "AI Understands Scripts and Generates B-roll Video",
-      body: "MkBoard's Agent understands your script, automatically breaks it down, and uses AI models to generate the B-roll visuals you want.",
+      aria: "Live screen-recorded workflows",
+      badge: "Live Product Demos",
+      title: "See shot-level AI breakdown and synced review in action",
+      body: "No black-box one-shot renders—every prompt, motion graphic, voiceover, and asset stays tied to its shot.",
       items: [
-        { title: "Intelligent shot splitting", body: "Give it a topic, script, or idea. The AI reads content structure, talking-head segments, B-roll visuals, and pacing instead of mechanically chopping text.", image: "/images/landing/feature-ai-storyboard-generation.webp", imageAlt: "Desktop product illustration of a script being intelligently split into A-roll and B-roll shot cards", className: "feature-card feature-card-large" },
-        { title: "AI-generated B-roll video", body: "Generate images, B-roll, and video assets for each shot, so the storyboard moves straight into editable material.", image: "/images/landing/feature-ai-video-draft-editing.webp", imageAlt: "Desktop product illustration of storyboard cards generating B-roll video assets into an editing timeline", className: "feature-card accent" }
+        {
+          title: "Multi-CLI Agent Breakdown & Shot Editing",
+          body: "Connect local Codex CLI, Claude Code, Antigravity, Cursor Agent, OpenCode, or Kimi CLI. Choose Supervised confirmation or Auto-Apply mode as you iterate on shots.",
+          video: "/videos/demo-storyboard-agent.mp4",
+          poster: "/images/screenshots/03-script-editor-agent.webp",
+          className: "feature-card"
+        },
+        {
+          title: "Zero-Jump Presentation & Shot Asset Library",
+          body: "Play across shots starting cleanly at frame 0 with ElevenLabs v4 voiceover sync, then filter Images, Videos, and Audio in Assets for one-click NLE export.",
+          video: "/videos/demo-preview-export.mp4",
+          poster: "/images/screenshots/06-presentation-preview.webp",
+          className: "feature-card"
+        }
       ]
     },
-    audience: {
-      aria: "Who MkBoard is for",
-      badge: "Who it is for",
-      title: "Which creators is MkBoard for?",
-      body: "MkBoard does not force you into a professional studio workflow. It is built for creators and small teams that need an Agent to decide what this segment should show, what video to generate, and who it is for.",
+    gallery: {
+      aria: "Inside the local-first studio",
+      badge: "Inside the Studio",
+      title: "Bundled 4K runtime, local BYOK keys & mobile sync",
+      body: "Zero cloud accounts or credit markups—configure everything transparently on your own machine.",
       items: [
-        { title: "Short-form creators", body: "Let the Agent plan hooks, turns, proof, and endings, then fill them with B-roll video.", image: "/images/landing/audience-short-form-creators.webp", imageAlt: "Notion-style illustration of a short-form creator arranging B-roll video shot cards" },
-        { title: "Talking-head educators", body: "Generate explanatory visuals, cutaways, and B-roll video from what you teach.", image: "/images/landing/audience-course-creators.webp", imageAlt: "Notion-style illustration of a course creator planning narration and B-roll videos" },
-        { title: "Animation and story channels", body: "Organize characters, scenes, and actions, then generate matching shot videos.", image: "/images/landing/audience-animation-makers.webp", imageAlt: "Notion-style illustration of an animation maker organizing characters, scenes, and generated video shots" },
-        { title: "Product and ad content", body: "Turn selling points and scenarios into editable generated video assets.", image: "/images/landing/audience-product-ad-teams.webp", imageAlt: "Notion-style illustration of a product and ad team reviewing AI generated video shots" }
+        {
+          title: "Local CLI Scanner & Bundled 4K Runtime",
+          body: "Auto-detect installed CLI Agents, toggle the two-way MCP bridge, and verify bundled HyperFrames + Chrome + FFmpeg.",
+          image: "/images/screenshots/08-settings-agents-runtime.webp",
+          imageAlt: "MkBoard Settings General showing CLI Agent scanner and bundled 4K runtime status"
+        },
+        {
+          title: "Local BYOK Media API Keys",
+          body: "Store OpenAI, Google Gemini, and KIE (Seedance) keys locally with 0600 permissions—connecting straight to upstream APIs.",
+          image: "/images/screenshots/09-settings-byok-keys.webp",
+          imageAlt: "MkBoard Settings API Keys showing local BYOK provider configuration"
+        },
+        {
+          title: "ElevenLabs v4 Voiceover Studio",
+          body: "Browse, filter, and preview voices with local per-model audio caching so unchanged lines replay instantly.",
+          image: "/images/screenshots/10-settings-voice-studio.webp",
+          imageAlt: "MkBoard Settings Voiceover showing ElevenLabs v4 Voice Studio"
+        },
+        {
+          title: "Self-Hosted Cloudflare R2 Mobile Sync",
+          body: "Pair your own Cloudflare Worker + R2 bucket via QR code to review storyboards and voiceovers incrementally on your phone.",
+          image: "/images/screenshots/11-settings-cloud-sync.webp",
+          imageAlt: "MkBoard Settings Cloud Sync showing self-hosted Cloudflare R2 QR pairing"
+        }
       ]
-    },
-    finalCta: {
-      aria: "Download MkBoard now",
-      title: "Download MkBoard",
-      body: "Import a script and let the AI Agent create the storyboard for you.",
-      cta: "Download now"
     },
     seo: {
-      aria: "How to choose a creator AI video Agent",
-      badge: "Choosing an Agent",
-      title: "Turn Scripts Into Editable Assets",
+      aria: "Open-source local-first architecture",
+      badge: "Architecture",
+      title: "Engineered as a true local-first open-source studio",
       items: [
-        { title: "Understands scripts", body: "Recognizes A-roll, B-roll, pacing, and visual intent." },
-        { title: "Can call models", body: "Sends shot tasks to models like Seedance and ChatGPT Image." },
-        { title: "Can generate video", body: "Moves beyond static storyboards into B-roll video assets." }
+        {
+          title: "100% Local Storage & BYOK",
+          body: "Projects, SQLite metadata, and generated media live strictly in local folders on your machine—even offline."
+        },
+        {
+          title: "Composable CLI & Two-Way MCP",
+          body: "Pair local CLI Agents with built-in stdio and Streamable HTTP /mcp endpoints for custom external skills."
+        },
+        {
+          title: "Signed Cross-Platform Installers",
+          body: "Apple signed & notarized macOS builds (Apple Silicon & Intel), Windows 10/11 x64, and Linux—zero Node or FFmpeg setup."
+        }
       ]
     },
     faqAria: "Frequently asked questions",
     faqBadge: "FAQ",
     faqTitle: "Frequently Asked Questions",
     faqItems: [
-      { question: "What does the MkBoard Agent do?", answer: "It reads talking-head, story, course, or ad scripts, intelligently splits them into A-roll and B-roll shots, and uses models like Seedance and ChatGPT Image to generate images and B-roll video assets." },
-      { question: "Will the Agent make the whole video for me in one step?", answer: "No. MkBoard keeps the process controllable: it turns scripts into shots, generates editable B-roll video assets, then lets you refine shots, assets, pacing, and versions." },
-      { question: "Can I use the Agent if I cannot draw?", answer: "Yes. Start with text. The AI plans shots that are suitable for generation, then creates images or B-roll video assets." },
-      { question: "Why make the Agent desktop-first?", answer: "Content creation often involves local assets, long scripts, and repeated revisions. A desktop app gives the Agent a steadier place to read, organize, and preview project context." },
-      { question: "Can I hand off an Agent-generated storyboard to a team?", answer: "Yes. You can keep the storyboard structure, script, and assets organized in one project, then export or continue production as needed." },
-      { question: "Which desktop systems are supported?", answer: windowsAvailable ? "MkBoard supports Apple silicon Macs and Windows 10/11 x64. Intel Macs are not supported yet." : "MkBoard is currently available for Apple silicon Macs only. Intel Macs are not supported yet, and Windows is coming soon." }
+      {
+        question: "Is MkBoard free? Do I need an account or credit pack?",
+        answer:
+          "MkBoard is 100% free and open-source under Apache-2.0. There are no cloud accounts, subscriptions, or credit markups—you simply connect your local CLI Agent and bring your own API keys (BYOK)."
+      },
+      {
+        question: "Which operating systems are supported?",
+        answer:
+          "MkBoard supports macOS (Apple Silicon arm64 and Intel x64, both Apple Developer ID signed and notarized), Windows 10/11 (x64), and Linux (x86_64 AppImage and deb)."
+      },
+      {
+        question: "Which AI Agents and model providers work with MkBoard?",
+        answer:
+          "MkBoard connects to local Codex CLI, Claude Code, Antigravity, Cursor Agent, OpenCode, and Kimi CLI, plus MCP clients. For media and voiceover, configure your own OpenAI (GPT Image), Google Gemini, KIE (Seedance), and ElevenLabs (eleven_v4) keys."
+      },
+      {
+        question: "Do I need to install Node.js, FFmpeg, or Chrome manually?",
+        answer:
+          "No. Full installers bundle HyperFrames CLI, Chrome Headless Shell, FFmpeg, and ffprobe (plus Node.js 22 on Windows) so 4K motion rendering works out of the box."
+      },
+      {
+        question: "How do I review on mobile or finish editing in my NLE?",
+        answer:
+          "Preview full-screen on desktop with synced ElevenLabs v4 playback, open the LAN Web Companion, or sync incrementally to your phone via self-hosted Cloudflare R2. Export selected shots anytime into ChatCut, CapCut, Premiere, or Final Cut Pro."
+      }
     ],
-    structuredDescription: windowsAvailable ? "MkBoard is a desktop storyboard Agent for content creators on Apple silicon Mac and Windows 10/11 x64. It understands scripts, plans A-roll and B-roll shots, and generates editable image and video assets." : "MkBoard is a desktop storyboard Agent built for content creators, currently available for Apple silicon Macs. It understands talking-head, story, course, and ad scripts, plans A-roll and B-roll shots, then uses models like Seedance and ChatGPT Image to generate images and B-roll video assets. Windows is coming soon."
+    finalCta: {
+      aria: "Download MkBoard on GitHub",
+      title: "Ready to run your storyboard studio locally?",
+      body: "Grab the latest signed installer on GitHub Releases or walk through the 5-step tutorial.",
+      primaryCta: "Download on GitHub Releases",
+      secondaryCta: "Read Full Documentation",
+      closePreview: "Close screenshot preview",
+      previewLabel: "Product screenshot preview"
+    },
+    structuredDescription:
+      "MkBoard is an Apache-2.0 open-source, local-first AI storyboard and motion video studio for macOS (Apple Silicon & Intel), Windows, and Linux, featuring multi-CLI Agent integration, bundled 4K HyperFrames rendering, BYOK media generation, and ElevenLabs v4 synced playback."
   }
 } as const;
 
 const copy = copyMap[locale];
-const downloadPath = localizePath("/download", locale);
+const docsStartPath = localizePath("/docs/start", locale);
+const docsHomePath = localizePath("/docs", locale);
 const homePath = localizePath("/", locale);
-const seoIcons = [ImageIcon, TableIcon, Monitor] as const;
+const seoIcons = [KeyRound, Cpu, Layers] as const;
 
 const structuredData = [
   {
@@ -208,15 +387,15 @@ const structuredData = [
     "@type": "SoftwareApplication",
     name: "MkBoard",
     applicationCategory: "MultimediaApplication",
-    operatingSystem: "macOS",
+    operatingSystem: "macOS, Windows, Linux",
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
     url: new URL(homePath, import.meta.env.PUBLIC_WEB_URL ?? Astro.url.origin).toString(),
-    downloadUrl: new URL(downloadPath, import.meta.env.PUBLIC_WEB_URL ?? Astro.url.origin).toString(),
+    downloadUrl: GITHUB_RELEASES_URL,
     description: copy.structuredDescription,
     offers: {
       "@type": "Offer",
-      price: "20",
-      priceCurrency: "USD",
-      category: "subscription"
+      price: "0",
+      priceCurrency: "USD"
     }
   },
   {
@@ -234,17 +413,8 @@ const structuredData = [
 ];
 ---
 
-<BaseLayout title={copy.title} description={copy.description} keywords={copy.keywords} structuredData={structuredData}>
+<BaseLayout title={copy.title} description={copy.description} keywords={copy.keywords} structuredData={structuredData} image="/images/screenshots/05-storyboard-table.webp">
   <section class="hero-shell landing-section" aria-label={copy.heroAria}>
-    <div class="dot-grid" aria-hidden="true"></div>
-    <div class="float-card float-card-left" aria-hidden="true">
-      <span>{copy.floatLeft[0]}</span>
-      <strong>{copy.floatLeft[1]}</strong>
-    </div>
-    <div class="float-card float-card-right" aria-hidden="true">
-      <span>{copy.floatRight[0]}</span>
-      <strong>{copy.floatRight[1]}</strong>
-    </div>
     <div class="hero-content">
       <p class="section-badge">{copy.heroBadge}</p>
       <h1 aria-label={copy.heroTitle}>
@@ -254,43 +424,44 @@ const structuredData = [
       </h1>
       <p class="lede">{copy.heroLead}</p>
       <div class="actions">
-        <a class="button primary" href={downloadPath}>
-          <span class="button-icon" aria-hidden="true"><Download size={18} strokeWidth={2.4} /></span>
+        <a class="button primary" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">
           <span>{copy.primaryCta}</span>
+          <span class="button-icon" aria-hidden="true"><ArrowUpRight size={17} strokeWidth={2.25} /></span>
+        </a>
+        <a class="button secondary" href={docsStartPath}>
+          <span class="button-icon" aria-hidden="true"><BookOpen size={17} strokeWidth={2.1} /></span>
+          <span>{copy.secondaryCta}</span>
         </a>
       </div>
+      <p class="hero-meta">{copy.heroMeta}</p>
     </div>
 
     <div class="mac-window" aria-label={copy.previewAria}>
+      <div class="mac-titlebar" aria-hidden="true">
+        <div class="mac-traffic">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+        <span class="mac-window-title">{copy.previewTitle}</span>
+        <span class="mac-window-tag">{copy.previewTag}</span>
+      </div>
       <figure class="hero-product-visual">
-        <img src={copy.heroImage} alt={copy.heroImageAlt} decoding="async" fetchpriority="high" />
+        <video
+          src="/videos/hero-studio-tour.mp4"
+          poster="/images/screenshots/05-storyboard-table.webp"
+          autoplay
+          loop
+          muted
+          playsinline
+          preload="metadata"
+        ></video>
       </figure>
     </div>
   </section>
 
-  <section class="landing-section problem-section" aria-label={copy.problem.aria}>
-    <div class="section-heading centered">
-      <p class="section-badge">{copy.problem.badge}</p>
-      <h2>{copy.problem.title}</h2>
-      <p>{copy.problem.body}</p>
-    </div>
-    <div class="problem-grid">
-      {
-        copy.problem.items.map((item) => (
-          <article>
-            <figure class="problem-card-media">
-              <img src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
-            </figure>
-            <strong>{item.title}</strong>
-            <p>{item.body}</p>
-          </article>
-        ))
-      }
-    </div>
-  </section>
-
   <section id="workflow" class="landing-section workflow-section" aria-label={copy.workflow.aria}>
-    <div class="section-heading">
+    <div class="section-heading centered">
       <p class="section-badge">{copy.workflow.badge}</p>
       <h2>{copy.workflow.title}</h2>
       <p>{copy.workflow.body}</p>
@@ -298,13 +469,15 @@ const structuredData = [
     <div class="workflow-timeline">
       {copy.workflow.items.map((item) => (
         <article>
-          <span>{item.step}</span>
-          <div class="workflow-copy">
-            <h3>{item.title}</h3>
-            <p>{item.body}</p>
+          <div class="workflow-card-top">
+            <span class="workflow-step">{item.step}</span>
+            <div class="workflow-copy">
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </div>
           </div>
           <figure class="workflow-card-media">
-            <img src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
+            <img data-zoomable-shot src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
           </figure>
         </article>
       ))}
@@ -320,51 +493,60 @@ const structuredData = [
     <div class="feature-mosaic">
       {copy.features.items.map((item) => (
         <article class={item.className}>
-          <h3>{item.title}</h3>
-          <p>{item.body}</p>
+          <div class="feature-card-copy">
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+          </div>
           <figure class="feature-card-media">
-            <img src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
+            <video
+              src={item.video}
+              poster={item.poster}
+              autoplay
+              loop
+              muted
+              playsinline
+              controls
+              preload="metadata"
+            ></video>
           </figure>
         </article>
       ))}
     </div>
   </section>
 
-  <section id="about" class="landing-section audience-section" aria-label={copy.audience.aria}>
+  <section id="studio-gallery" class="landing-section gallery-section" aria-label={copy.gallery.aria}>
     <div class="section-heading centered">
-      <p class="section-badge">{copy.audience.badge}</p>
-      <h2>{copy.audience.title}</h2>
-      <p>{copy.audience.body}</p>
+      <p class="section-badge">{copy.gallery.badge}</p>
+      <h2>{copy.gallery.title}</h2>
+      <p>{copy.gallery.body}</p>
     </div>
-    <div class="audience-grid">
-      {
-        copy.audience.items.map((item) => (
-          <article>
-            <div class="audience-card-copy">
-              <strong>{item.title}</strong>
-              <p>{item.body}</p>
-            </div>
-            <figure class="audience-card-media">
-              <img src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
-            </figure>
-          </article>
-        ))
-      }
+    <div class="showcase-gallery-grid">
+      {copy.gallery.items.map((item) => (
+        <article class="showcase-gallery-card">
+          <figure class="showcase-gallery-media">
+            <img data-zoomable-shot src={item.image} alt={item.imageAlt} loading="lazy" decoding="async" />
+          </figure>
+          <div class="showcase-gallery-copy">
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+          </div>
+        </article>
+      ))}
     </div>
   </section>
 
   <section class="landing-section seo-content" aria-label={copy.seo.aria}>
-    <div class="section-heading">
+    <div class="section-heading centered">
       <p class="section-badge">{copy.seo.badge}</p>
       <h2>{copy.seo.title}</h2>
     </div>
     <div class="seo-columns">
       {
         copy.seo.items.map((item, index) => {
-          const Icon = seoIcons[index] ?? FileText;
+          const Icon = seoIcons[index] ?? Layers;
           return (
             <article>
-              <span class="seo-card-icon" aria-hidden="true"><Icon size={20} strokeWidth={2.25} /></span>
+              <span class="seo-card-icon" aria-hidden="true"><Icon size={19} strokeWidth={2.1} /></span>
               <h3>{item.title}</h3>
               <p>{item.body}</p>
             </article>
@@ -384,7 +566,7 @@ const structuredData = [
         <details open={index === 0}>
           <summary>
             <span class="faq-question">{item.question}</span>
-            <span class="faq-expand-icon" aria-hidden="true"><ChevronDown size={20} strokeWidth={2.35} /></span>
+            <span class="faq-expand-icon" aria-hidden="true"><ChevronDown size={18} strokeWidth={2.15} /></span>
           </summary>
           <p>{item.answer}</p>
         </details>
@@ -397,10 +579,78 @@ const structuredData = [
       <h2>{copy.finalCta.title}</h2>
       <p>{copy.finalCta.body}</p>
     </div>
-    <a class="button primary" href={downloadPath}>
-      <span class="button-icon" aria-hidden="true"><MonitorDown size={18} strokeWidth={2.4} /></span>
-      <span>{copy.finalCta.cta}</span>
-    </a>
+    <div class="actions">
+      <a class="button primary" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">
+        <span>{copy.finalCta.primaryCta}</span>
+        <span class="button-icon" aria-hidden="true"><ArrowUpRight size={17} strokeWidth={2.25} /></span>
+      </a>
+      <a class="button secondary" href={docsHomePath}>
+        <span>{copy.finalCta.secondaryCta}</span>
+      </a>
+    </div>
   </section>
 
+  <div class="docs-image-lightbox" data-home-lightbox hidden aria-hidden="true">
+    <button
+      class="docs-image-lightbox-backdrop"
+      type="button"
+      data-home-lightbox-close
+      aria-label={copy.finalCta.closePreview}
+    ></button>
+    <figure class="docs-image-lightbox-frame" role="dialog" aria-modal="true" aria-label={copy.finalCta.previewLabel}>
+      <button class="docs-image-lightbox-close" type="button" data-home-lightbox-close aria-label={copy.finalCta.closePreview}>
+        <span aria-hidden="true">×</span>
+      </button>
+      <img data-home-lightbox-image src="" alt="" />
+    </figure>
+  </div>
 </BaseLayout>
+
+<script>
+  const lightbox = document.querySelector<HTMLElement>("[data-home-lightbox]");
+  const lightboxImage = lightbox?.querySelector<HTMLImageElement>("[data-home-lightbox-image]");
+  const closeTriggers = lightbox?.querySelectorAll<HTMLElement>("[data-home-lightbox-close]");
+  const closeButton = lightbox?.querySelector<HTMLElement>(".docs-image-lightbox-close");
+  const zoomableImages = document.querySelectorAll<HTMLImageElement>("[data-zoomable-shot]");
+  let activeTrigger: HTMLElement | null = null;
+
+  function closeLightbox() {
+    if (!lightbox || !lightboxImage || lightbox.hasAttribute("hidden")) return;
+    lightbox.setAttribute("hidden", "");
+    lightbox.setAttribute("aria-hidden", "true");
+    document.documentElement.classList.remove("docs-lightbox-open");
+    lightboxImage.setAttribute("src", "");
+    lightboxImage.setAttribute("alt", "");
+    if (activeTrigger) activeTrigger.focus();
+    activeTrigger = null;
+  }
+
+  function openLightbox(source: HTMLImageElement) {
+    if (!lightbox || !lightboxImage) return;
+    const sourceUrl = source.currentSrc || source.src;
+    if (!sourceUrl) return;
+    activeTrigger = source;
+    lightboxImage.setAttribute("src", sourceUrl);
+    lightboxImage.setAttribute("alt", source.alt);
+    lightbox.removeAttribute("hidden");
+    lightbox.setAttribute("aria-hidden", "false");
+    document.documentElement.classList.add("docs-lightbox-open");
+    closeButton?.focus();
+  }
+
+  zoomableImages.forEach((image) => {
+    image.setAttribute("role", "button");
+    image.setAttribute("tabindex", "0");
+    image.addEventListener("click", () => openLightbox(image));
+    image.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openLightbox(image);
+    });
+  });
+
+  closeTriggers?.forEach((trigger) => trigger.addEventListener("click", closeLightbox));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeLightbox();
+  });
+</script>

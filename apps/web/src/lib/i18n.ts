@@ -4,6 +4,9 @@ export type Locale = (typeof locales)[number];
 
 export const defaultLocale: Locale = "en";
 
+export const GITHUB_REPO_URL = "https://github.com/yihui-dev/mkboard.app";
+export const GITHUB_RELEASES_URL = "https://github.com/yihui-dev/mkboard.app/releases";
+
 export function isLocale(value: string | null | undefined): value is Locale {
   return value === "zh" || value === "en";
 }
@@ -41,8 +44,9 @@ export const layoutCopy = {
     nav: {
       home: "首页",
       docs: "文档",
-      download: "下载",
-      github: "GitHub 开源"
+      changelog: "更新日志",
+      download: "GitHub 下载",
+      github: "GitHub"
     },
     language: {
       label: "切换语言",
@@ -50,12 +54,13 @@ export const layoutCopy = {
       en: "EN"
     },
     footer: {
-      explore: "探索",
-      resources: "资源",
-      legal: "法律",
+      tagline: "开源、本地优先的 AI 视频分镜与动态图形工作台（Apache-2.0）。",
+      explore: "产品",
+      resources: "文档与版本",
+      legal: "开源与隐私",
       home: "首页",
-      docs: "文档",
-      download: "下载",
+      docs: "使用文档",
+      download: "GitHub 下载",
       github: "GitHub 仓库",
       changelog: "更新日志",
       privacyPolicy: "隐私说明",
@@ -68,6 +73,7 @@ export const layoutCopy = {
     nav: {
       home: "Home",
       docs: "Docs",
+      changelog: "Changelog",
       download: "Download",
       github: "GitHub"
     },
@@ -77,12 +83,13 @@ export const layoutCopy = {
       en: "EN"
     },
     footer: {
-      explore: "Explore",
+      tagline: "Open-source, local-first AI video storyboard & motion studio (Apache-2.0).",
+      explore: "Product",
       resources: "Resources",
       legal: "Open Source",
       home: "Home",
-      docs: "Docs",
-      download: "Download",
+      docs: "Documentation",
+      download: "GitHub Releases",
       github: "GitHub Repo",
       changelog: "Changelog",
       privacyPolicy: "Privacy Policy",

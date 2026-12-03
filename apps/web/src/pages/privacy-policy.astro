@@ -6,54 +6,54 @@ const locale = getLocaleFromRequest(Astro.request, Astro.url);
 const copyMap = {
   zh: {
     title: "隐私说明 - MkBoard 开源版",
-    description: "了解 MkBoard 开源版纯本地优先、自带 API Key (BYOK) 的数据与隐私架构。",
-    updated: "最后更新：2026 年 11 月 15 日",
+    description: "了解 MkBoard 开源版纯本地优先、自带 API Key (BYOK) 与自托管同步的数据隐私架构。",
+    updated: "最后更新：2026 年 12 月 3 日",
     heading: "隐私说明（开源本地优先版）",
-    intro: "MkBoard 是 100% 本地优先的开源应用（Apache-2.0），不提供任何云端账号、积分充值或后端代存服务。",
+    intro: "MkBoard 是 100% 本地优先的开源桌面应用（Apache-2.0），不设任何云端账号、积分充值、后台遥测或中心化代存服务器。",
     sections: [
       {
-        title: "纯本地存储",
+        title: "纯本地工程存储",
         body: [
-          "你的所有脚本、分镜表、SQLite 数据库与音视频素材全部保存在你自己的设备本地目录（默认 ~/Documents/MkBoard Projects）。断网环境也可完整查看与编辑。"
+          "你的所有脚本、分镜表、自定义封面、SQLite 数据库与音视频素材全部保存在你自己的设备本地目录（默认 ~/Documents/MkBoard Projects），离线环境亦可完整查看与编辑。"
         ]
       },
       {
-        title: "自带 API Key (BYOK)",
+        title: "自带 API Key（BYOK 直连）",
         body: [
-          "你在应用内填写的第三方模型密钥（KIE、OpenAI、Gemini、ElevenLabs 等）仅以受限权限（0600）保存在本机数据目录或通过系统环境变量读取，并由你的设备直接请求对应上游官方接口，绝不经过任何 MkBoard 服务器。"
+          "你在本机配置的模型与配音密钥（如 OpenAI、Google Gemini、KIE、ElevenLabs 等）仅以受限权限（0600）保存在本机数据目录或通过环境变量读取，由你的设备直接请求对应上游官方接口，绝不经过任何 MkBoard 服务器。"
         ]
       },
       {
-        title: "局域网多端协同",
+        title: "局域网协同与自托管 R2 同步",
         body: [
-          "内置的 Web Companion 默认仅监听本机回环地址（127.0.0.1）。仅当你主动切换为局域网/Tailscale 可访问模式时才会向内网开放，并通过 256-bit 随机配对令牌保护。"
+          "内置 Web Companion 默认仅监听本机回环地址（127.0.0.1），仅在你主动开启时向局域网/Tailscale 开放并受 256-bit 随机会话令牌保护。手机端云同步功能同样采用你自行部署的 Cloudflare R2 存储桶与 Worker，数据主权完全归你所有。"
         ]
       }
     ]
   },
   en: {
     title: "Privacy Policy - MkBoard Open Source",
-    description: "Learn how MkBoard Open Source keeps your projects and BYOK credentials 100% local on your machine.",
-    updated: "Last updated: November 15, 2026",
+    description: "Learn how MkBoard Open Source keeps your projects, BYOK credentials, and optional R2 sync under your full control.",
+    updated: "Last updated: December 3, 2026",
     heading: "Privacy Policy (Local-First Open Source)",
     intro: "MkBoard is a 100% local-first open-source application (Apache-2.0) with zero MkBoard cloud accounts, zero payment gateways, and zero backend telemetry.",
     sections: [
       {
-        title: "100% Local Storage",
+        title: "100% Local Project Storage",
         body: [
-          "All scripts, storyboards, SQLite databases, and media files live strictly on your own device (~/Documents/MkBoard Projects by default)."
+          "All scripts, storyboards, custom covers, SQLite databases, and media files live strictly on your own device (~/Documents/MkBoard Projects by default)."
         ]
       },
       {
         title: "Bring Your Own Key (BYOK)",
         body: [
-          "API keys you configure (KIE, OpenAI, Gemini, ElevenLabs) are stored locally in 0600-permission files or read from environment variables, and connect directly from your machine to the upstream provider."
+          "API keys you configure (OpenAI, Google Gemini, KIE, ElevenLabs) are stored locally in 0600-permission files or read from environment variables, connecting directly from your machine to the upstream provider."
         ]
       },
       {
-        title: "LAN & Tailscale Companion",
+        title: "LAN Companion & Self-Hosted R2 Sync",
         body: [
-          "The Web Companion server binds to 127.0.0.1 by default and only opens to LAN/Tailscale interfaces when you explicitly opt in, protected by a random 256-bit session token."
+          "The built-in Web Companion binds to 127.0.0.1 by default and only opens to LAN/Tailscale interfaces when you explicitly opt in, protected by a 256-bit random session token. Optional mobile cloud sync connects exclusively to your own self-hosted Cloudflare R2 bucket and Worker."
         ]
       }
     ]

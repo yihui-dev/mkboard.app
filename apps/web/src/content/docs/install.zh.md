@@ -1,43 +1,32 @@
 ---
-title: "安装教程"
-description: "安装 MkBoard 桌面端，并连接 Codex CLI 或 Claude Code。"
+title: "安装与运行环境"
+description: "在 macOS、Windows 或 Linux 上安装 MkBoard 桌面端，一键校验内置 4K 渲染运行时与本机 CLI 连接。"
 locale: "zh"
-eyebrow: "本机环境"
+eyebrow: "第 2 章 · 安装与环境"
 ---
 
-### 1. 安装开源版客户端（macOS 首次打开提示）
+## 2. 各平台安装说明
 
-MkBoard 开源版安装包移除了私有商业签名密钥。在 macOS 上将 `MkBoard.app` 拖入 `Applications` 后，如首次打开提示“无法验证开发者”，可在终端执行以下命令后正常打开：
+- **macOS（Apple Silicon `arm64` 与 Intel `x64`）**：GitHub Releases 发布的官方 `.dmg` 安装包均已完成 **Apple Developer ID 官方签名、notarytool 公证与离线票据钉合（Stapled）**，拖入 `Applications` 后直接双击即可打开。
+- **Windows 10/11（`x64`）**：运行 `MkBoard-Setup-*-win-x64.exe` 安装即可，安装包内已额外内置固定版本的 **Node.js 22** 运行时。
+- **Linux（`x86_64`）**：为 `.AppImage` 赋予可执行权限（`chmod +x MkBoard-*.AppImage`）直接运行，或在 Ubuntu / Debian 系统安装 `.deb` 包。
 
-```bash
-xattr -cr /Applications/MkBoard.app
-```
+> **本地源码自编译说明**：仅当你从源码自行构建未签名的 macOS 测试包、首次启动遇到系统拦截时，才需在终端执行 `xattr -cr /Applications/MkBoard.app`。
 
-### 2. 配置 Agent 与本地 BYOK API Key
+## 3. 校验本机 CLI 与内置 4K 视频运行时
 
-MkBoard 通过你电脑上的本地 Agent 来读取当前项目，并执行分镜拆分、内容修复和生成任务。目前支持 Codex CLI 和 Claude Code。请注意，这里需要安装的是 CLI 版本；只安装桌面端 App 或编辑器插件，MkBoard 不一定能检测到。
+MkBoard 完整安装包已内置 **HyperFrames CLI、Chrome Headless Shell、FFmpeg 与 ffprobe**，无需自行安装 Node.js 或配置全局 `PATH`。
 
-<img class="docs-full-width-image" src="https://assets.mkboard.app/static/20260623-225834.webp" alt="MkBoard 桌面端设置里的本地 Agent 配置" />
+1. 点击左下角 **Settings（设置）**，进入 **General（通用 / 本地环境）**。
+2. 点击右上角 **Rescan（重新扫描）**，自动识别电脑上已登录的 CLI Agent（`Codex CLI`、`Claude Code`、`Antigravity`、`Cursor Agent`、`OpenCode`、`Kimi CLI`）。
+3. 在视频渲染组件栏点击 **HyperFrames** 右侧的 **Test（测试）**，确认内置 4K 渲染引擎状态就绪。
 
-先任选一个本地 Agent 安装并完成登录：
+![MkBoard 设置页 — 本地 CLI Agent 扫描与内置 4K 运行时校验](/images/screenshots/08-settings-agents-runtime.webp)
 
-- Codex CLI：按照 [OpenAI 官方安装说明](https://developers.openai.com/codex/cli) 安装 CLI 并完成登录。
-- Claude Code CLI：按照 [Claude Code 官方快速开始](https://code.claude.com/docs/en/quickstart) 安装 CLI 并完成登录。
+## 4. 切换界面语言与主题外观
 
-安装完成之后，请在终端里面完成登录或配置，确保 Codex CLI 或 Claude Code CLI 能正常运行。
+在 **Settings → Preferences（偏好设置）** 中，可随时切换 **English / 简体中文 / 繁體中文** 界面语言、切换 **浅色 / 深色 / 跟随系统** 外观主题，以及设置默认的 HyperFrames 动效导出分辨率（最高支持 `4K`）与并发数。
 
-### 3. 检查内置视频运行时
+## 问题排查与反馈
 
-HyperFrames CLI、Chrome Headless Shell、FFmpeg 和 ffprobe 已全部包含在 MkBoard 完整安装包中。Windows 版还内置固定的 Node.js 22。你不需要安装 Node.js、npm、FFmpeg、HyperFrames，也不需要修改 PATH 或在第一次生成时等待下载。
-
-安装完成后，打开 MkBoard 设置页，在“视频制作工具”里点击 HyperFrames 的“测试”。MkBoard 会检查内置组件的版本、系统架构和文件完整性。如果检查失败，请重新下载并安装同版本完整安装包，不要通过全局安装依赖来绕过。
-
-### 4. 开始使用 MkBoard
-
-完成以上安装后，就可以进入 MkBoard Desktop 创建项目。你可以在项目里编写脚本、整理分镜，并继续生成视频草稿。
-
-## 遇到问题
-
-如果安装遇到问题，可以加入飞书交流群。请把设置页的内置运行时检查结果一起发给我们。
-
-<img class="docs-qr-image" src="https://assets.mkboard.app/static/docs/install/feishu-group-qr-1c167fd7.webp" alt="MkBoard 飞书交流群二维码" />
+如在安装或运行时检测中遇到异常，欢迎前往 [GitHub Issues](https://github.com/yihui-dev/mkboard.app/issues) 提交系统版本与设置页检测信息。

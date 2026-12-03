@@ -1,6 +1,13 @@
 ---
-import { Check, Download, Languages } from "lucide-react";
-import { getLocaleFromRequest, layoutCopy, localizePath, switchLocalePath } from "../lib/i18n";
+import { ArrowUpRight, Check, Languages } from "lucide-react";
+import {
+  GITHUB_RELEASES_URL,
+  GITHUB_REPO_URL,
+  getLocaleFromRequest,
+  layoutCopy,
+  localizePath,
+  switchLocalePath
+} from "../lib/i18n";
 import "../styles/tokens.css";
 import "../styles/global.css";
 
@@ -16,7 +23,6 @@ type Props = {
 
 const { title, description, noindex = false, minimalChrome = false, keywords = [], image, structuredData } = Astro.props;
 const origin = import.meta.env.PUBLIC_WEB_URL ?? Astro.url.origin;
-const githubRepoUrl = "https://github.com/yihui-dev/mkboard.app";
 const locale = getLocaleFromRequest(Astro.request, Astro.url);
 const copy = layoutCopy[locale];
 const currentPath = Astro.request.headers.get("x-mkboard-original-path") ?? Astro.url.pathname;
@@ -29,20 +35,24 @@ const enSwitchPath = `${switchLocalePath(currentPath, "en")}${currentSearch}`;
 const ogImage = image ? new URL(image, origin).toString() : new URL("/og/mkboard-home.png", origin).toString();
 const socialLabel = locale === "en" ? "Social links" : "社媒链接";
 const xSocialLabel = locale === "en" ? "Follow Yihui on X" : "在 X 关注 Yihui";
-const feishuSocialLabel = locale === "en" ? "Join the MkBoard Feishu group" : "加入 MkBoard 飞书交流群";
-const feishuQrAlt = locale === "en" ? "MkBoard Feishu group QR code" : "MkBoard 飞书交流群二维码";
-const feishuQrCaption = locale === "en" ? "Feishu group" : "飞书交流群";
 const languageOptions = [
   { locale: "zh", label: copy.language.zh, href: zhSwitchPath, lang: "zh-CN" },
   { locale: "en", label: copy.language.en, href: enSwitchPath, lang: "en" }
 ] as const;
-const footerGroups = [
+
+type FooterLink = {
+  href: string;
+  label: string;
+  external?: boolean;
+};
+
+const footerGroups: ReadonlyArray<{ title: string; links: ReadonlyArray<FooterLink> }> = [
   {
     title: copy.footer.explore,
     links: [
       { href: localizePath("/", locale), label: copy.footer.home },
-      { href: localizePath("/download", locale), label: copy.footer.download },
-      { href: githubRepoUrl, label: copy.footer.github }
+      { href: GITHUB_RELEASES_URL, label: copy.footer.download, external: true },
+      { href: GITHUB_REPO_URL, label: copy.footer.github, external: true }
     ]
   },
   {
@@ -59,7 +69,7 @@ const footerGroups = [
       { href: localizePath("/terms-of-service", locale), label: copy.footer.termsOfService }
     ]
   }
-] as const;
+];
 ---
 
 <!doctype html>
@@ -76,7 +86,7 @@ const footerGroups = [
     <link rel="alternate" hreflang="x-default" href={enAlternate} />
     <link rel="icon" href="/favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/images/brand/mkboard-icon.png" />
-    <meta name="theme-color" content="#ffd94a" />
+    <meta name="theme-color" content="#09090b" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
@@ -97,31 +107,38 @@ const footerGroups = [
       <header class="site-header">
         <nav class="site-nav" aria-label={copy.navLabel}>
           <a class="brand" href={localizePath("/", locale)}>
-            <img class="brand-logo" src="/images/brand/mkboard-icon.png" alt="" width="34" height="34" decoding="async" />
+            <img class="brand-logo" src="/images/brand/mkboard-icon.png" alt="" width="30" height="30" decoding="async" />
             <span class="brand-name">MkBoard</span>
             <span class="brand-beta">OSS</span>
           </a>
           {!minimalChrome && (
             <div class="nav-links">
-              <a href={localizePath("/", locale)}>{copy.nav.home}</a>
-              <a class="docs-nav-link" href={localizePath("/docs", locale)}>{copy.nav.docs}</a>
-              <a href={githubRepoUrl} target="_blank" rel="noopener noreferrer">{copy.nav.github}</a>
+              <a class="nav-text-link" href={localizePath("/", locale)}>{copy.nav.home}</a>
+              <a class="docs-nav-link nav-text-link" href={localizePath("/docs", locale)}>{copy.nav.docs}</a>
+              <a class="nav-text-link" href={localizePath("/changelog", locale)}>{copy.nav.changelog}</a>
+              <a class="nav-text-link" href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">{copy.nav.github}</a>
               <details class="language-menu-static">
                 <summary class="language-menu-trigger" aria-label={copy.language.label}>
                   <Languages className="language-menu-icon" aria-hidden="true" />
                 </summary>
                 <div class="language-menu-list">
                   {languageOptions.map((option) => (
-                    <a class:list={["language-menu-option", { "is-active": option.locale === locale }]} href={option.href} hreflang={option.lang} lang={option.lang} aria-current={option.locale === locale ? "page" : undefined}>
+                    <a
+                      class:list={["language-menu-option", { "is-active": option.locale === locale }]}
+                      href={option.href}
+                      hreflang={option.lang}
+                      lang={option.lang}
+                      aria-current={option.locale === locale ? "page" : undefined}
+                    >
                       <span>{option.label}</span>
                       {option.locale === locale && <Check className="language-menu-check" aria-hidden="true" />}
                     </a>
                   ))}
                 </div>
               </details>
-              <a class="nav-download-link" href={localizePath("/download", locale)}>
-                <Download className="nav-download-icon" size={16} strokeWidth={2.5} aria-hidden="true" />
+              <a class="nav-download-link" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">
                 <span>{copy.nav.download}</span>
+                <ArrowUpRight className="nav-download-icon" size={15} strokeWidth={2.25} aria-hidden="true" />
               </a>
             </div>
           )}
@@ -135,24 +152,22 @@ const footerGroups = [
           <div class="footer-inner">
             <div class="footer-brand">
               <a class="brand" href={localizePath("/", locale)}>
-                <img class="brand-logo" src="/images/brand/mkboard-icon.png" alt="" width="34" height="34" loading="lazy" decoding="async" />
+                <img class="brand-logo" src="/images/brand/mkboard-icon.png" alt="" width="30" height="30" loading="lazy" decoding="async" />
                 <span>MkBoard</span>
+                <span class="brand-beta">Apache-2.0</span>
               </a>
+              <p class="footer-tagline">{copy.footer.tagline}</p>
               <div class="footer-socials" aria-label={socialLabel}>
                 <a class="footer-social-link" href="https://x.com/yihui_indie" target="_blank" rel="noopener noreferrer" aria-label={xSocialLabel}>
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M18.2 2h3.3l-7.2 8.2L22.7 22h-6.6l-5.2-6.8L5 22H1.7l7.7-8.8L1.3 2h6.8l4.7 6.2L18.2 2Zm-1.2 18h1.8L7.1 3.9H5.2L17 20Z" />
                   </svg>
                 </a>
-                <div class="footer-social-popover">
-                  <button class="footer-social-link" type="button" aria-label={feishuSocialLabel} aria-describedby="footer-feishu-qr">
-                    <img class="footer-social-icon-img" src="/images/icons/feishu.svg" alt="" width="16" height="16" loading="lazy" decoding="async" />
-                  </button>
-                  <div class="footer-social-qr" id="footer-feishu-qr" role="tooltip">
-                    <img src="/images/social/feishu-group-qr.png" alt={feishuQrAlt} width="170" height="168" loading="lazy" decoding="async" />
-                    <span>{feishuQrCaption}</span>
-                  </div>
-                </div>
+                <a class="footer-social-link" href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.24 10.24 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z" />
+                  </svg>
+                </a>
               </div>
             </div>
             <div class="footer-links" aria-label={copy.footerLabel}>
@@ -160,7 +175,15 @@ const footerGroups = [
                 footerGroups.map((group) => (
                   <nav class="footer-column" aria-label={group.title}>
                     <h2>{group.title}</h2>
-                    {group.links.map((link) => <a href={link.href}>{link.label}</a>)}
+                    {group.links.map((link) => (
+                      <a
+                        href={link.href}
+                        target={link.external ? "_blank" : undefined}
+                        rel={link.external ? "noopener noreferrer" : undefined}
+                      >
+                        {link.label}
+                      </a>
+                    ))}
                   </nav>
                 ))
               }

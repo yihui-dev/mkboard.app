@@ -1,70 +1,56 @@
 ---
-title: "Get started"
-description: "Create a storyboard project in five steps, from project setup to export-ready editing assets."
+title: "5-Step Quickstart Tutorial"
+description: "Create a project, draft your script with a local CLI Agent, parse A-Roll & B-Roll shots, review synced playback, and export timeline-ready assets."
 locale: "en"
-eyebrow: "Basics"
+eyebrow: "Chapter 3 · Quickstart"
 ---
 
-This guide walks you through the fastest way to get started with MkBoard: create a project, turn a script into a storyboard, and export assets you can continue editing.
+Follow this end-to-end walkthrough to take a raw script all the way to synced voiceover review and NLE-ready video assets.
 
-## 1. Create a project
+<video class="docs-video" src="/videos/demo-storyboard-agent.mp4" poster="/images/screenshots/02-create-project.webp" autoplay loop muted playsinline controls></video>
 
-Click **Create new project**, then finish the setup in the dialog:
+## Step 1. Create a Project & Upload a Custom Cover
 
-- **Project name** — Name the project. This field is required.
+Click **Create new project** on the Projects Home screen and configure your project:
 
-- **Project mark** — Choose a project icon so it is easier to recognize in the project list.
+- **Project name & mark** — Give the project a clear title and optional icon mark.
+- **Custom project cover (optional)** — Upload a cover image in **`16:9`, `4:3`, `3:4`, `9:16`, or `1:1`**. When set, your custom cover replaces the default first B-Roll preview on the Home grid and appears as a quick-preview thumbnail in the workspace header.
+- **Template, Storyboard SKILL & Video Taste** — Choose from the **4 core storyboard templates** and pick the parsing skill and visual direction for your video.
 
-- **Template** — Choose a project template. This defines the base structure of the storyboard.
+![Create New Project Dialog in MkBoard](/images/screenshots/02-create-project.webp)
 
-- **Storyboard SKILL** — Choose the storyboard parsing skill. The default skill splits your script into A-Roll and B-Roll shots, then prepares image and video generation prompts automatically.
+## Step 2. Draft & Refine Your Script with the AI Sidebar
 
-- **Video Taste** — Choose the video style that defines the overall visual direction.
+New projects open on the **Script** tab. Paste your talking-head narration, product launch script, course lecture, or story outline directly into the editor.
 
-After setup, click **Create** to enter the project.
+On the right, the **AI Agent Sidebar** stays connected to your current project context—ask your local Agent (`Codex CLI`, `Claude Code`, `Antigravity`, etc.) to tighten hooks, restructure sections, or plan visual beats before parsing shots.
 
-![Create project dialog](https://assets.mkboard.app/static/docs/start/01-create-project-e02d8f04747a.webp)
+![Script Editor & Local CLI Agent Chat Sidebar](/images/screenshots/03-script-editor-agent.webp)
 
-## 2. Enter your script
+## Step 3. Parse Shots & Generate 4K Motion / B-Roll
 
-After entering the project, MkBoard opens on the **Script** tab by default. Write or paste your video script directly into the editor. It can be a finished narration script, a story outline, or a section-by-section draft.
+Switch to the **Storyboard** tab and use **AI Generate** (`Parse` / `Images` / `Videos`)—or ask the Agent directly in chat—to build your shot table:
 
-The AI chat panel stays on the right side of the page. You can ask AI questions at any time, or ask it to polish, expand, or restructure your script.
+1. **Structured A-Roll & B-Roll breakdown**: Every segment is numbered, categorized (`A-ROLL` on-camera vs `B-ROLL` visual cutaway), and paired with its exact narration line.
+2. **Flexible generation per shot**: Render editable **4K HyperFrames** motion graphics locally or generate images and video clips via your configured BYOK models (`OpenAI`, `Gemini`, `KIE / Seedance`).
+3. **Shot-level iteration**: Edit any cell inline or ask the Agent in plain English to rewrite, restyle, or regenerate individual shots without touching the rest of the board.
 
-![Script editor](https://assets.mkboard.app/static/docs/start/02-script-editor-457900987d13.webp)
+![Structured A-Roll & B-Roll Storyboard Table](/images/screenshots/05-storyboard-table.webp)
 
-## 3. Let AI parse the storyboard
+## Step 4. Review in Full-Screen Presentation Mode
 
-Switch to the **Storyboard** tab and click the **AI parse** button in the center of the page. AI will automatically:
+Click **Present** in the top workspace bar (or click any shot frame) to open the full-screen presentation stage:
 
-1. Split the text into multiple shots.
+- Toggle **Auto play** and **`1x` / `2x`** playback speed to check narrative pacing.
+- Click **Read this shot** (powered by **ElevenLabs `eleven_v4`**) for frame-accurate synced narration and video playback—advancing across shots from frame 0 with zero poster flash.
+- Jump to any shot instantly using the bottom filmstrip or keyboard arrows.
 
-2. Label each shot as A-Roll (main on-camera footage) or B-Roll (supporting visuals or cutaway footage).
+![Full-Screen Presentation Stage with Shot Filmstrip](/images/screenshots/06-presentation-preview.webp)
 
-3. Choose the generation method for each shot and generate the corresponding image or video assets.
+## Step 5. Filter & Export Assets to Your NLE
 
-![AI parse button](https://assets.mkboard.app/static/docs/start/03-ai-parse-af2824cab9e8.webp)
+Open the **Assets** tab (or click **Download** in the workspace top bar) to access every generated image, 4K motion clip, AI video, and voiceover file in one place.
 
-After parsing, the storyboard appears as a table with thumbnails, shot categories, generation methods, and script text. You can modify any shot through the AI chat panel on the right. Adjust the copy, change the generation method, or regenerate visuals using natural language.
+Filter by **All / Images / Videos / Audio**, select your approved takes, and export them cleanly into **ChatCut, CapCut, Premiere Pro, or Final Cut Pro** to finish your final cut.
 
-![Storyboard table view](https://assets.mkboard.app/static/docs/start/04-storyboard-table-d62cd8e00faa.webp)
-
-## 4. Preview the storyboard
-
-Click any shot to open full-screen preview mode. From there, you can:
-
-- Review each shot frame by frame together with its narration text.
-
-- Use the left and right arrows, or the thumbnail strip at the bottom, to move between shots quickly.
-
-- Check whether the overall pacing and visual story feel smooth.
-
-![Storyboard preview mode](https://assets.mkboard.app/static/docs/start/05-storyboard-preview-2cd14d204df8.webp)
-
-## 5. Export and edit
-
-Switch to the **Assets** tab. This page collects all AI-generated images and video assets in the project, sorted by time, with filters for Images, Videos, and Audio.
-
-Select the assets you need, export them, and bring them into your editing tool of choice, such as CapCut, Premiere, or Final Cut Pro, to finish editing, voiceover, and color work.
-
-![Assets panel](https://assets.mkboard.app/static/docs/start/06-assets-panel-c9b66448fd8e.webp)
+![Project Assets Library & Export Panel](/images/screenshots/07-assets-export.webp)

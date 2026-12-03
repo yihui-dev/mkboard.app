@@ -1,7 +1,8 @@
 ---
+import { ArrowUpRight } from "lucide-react";
 import releaseHistoryData from "../data/desktop-release-history.json";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { getLocaleFromRequest } from "../lib/i18n";
+import { GITHUB_RELEASES_URL, getLocaleFromRequest } from "../lib/i18n";
 import type { Locale } from "../lib/i18n";
 
 type ReleaseTarget = "production" | "dev";
@@ -41,24 +42,26 @@ const currentRelease = history.releases.find((release) => release.version === cu
 const copyMap = {
   zh: {
     title: "更新日志 - MkBoard",
-    description: "查看 MkBoard 桌面端的版本更新记录。",
+    description: "查看 MkBoard 桌面端的版本演进记录，并前往 GitHub Releases 获取最新安装包。",
     eyebrow: "Changelog",
     heading: "更新日志",
-    intro: "记录 MkBoard 桌面端每个版本的主要变化。当前页面仅用于查看更新日志信息，不提供历史版本安装包下载。",
-    currentLabel: "当前版本",
+    intro: "记录 MkBoard 桌面端各版本的核心升级。最新与历史安装包均在 GitHub Releases 统一发布。",
+    downloadCta: "前往 GitHub Releases 下载",
+    currentLabel: "最新版本",
     currentTitle: "当前版本更新",
     historyLabel: "版本记录",
     updatedAt: "最后更新"
   },
   en: {
     title: "Changelog - MkBoard",
-    description: "View MkBoard Desktop release notes and version history.",
+    description: "View MkBoard Desktop release notes and download installers from GitHub Releases.",
     eyebrow: "Changelog",
     heading: "Changelog",
-    intro: "A concise record of MkBoard Desktop updates. This page is for release history only and does not provide historical installer downloads.",
-    currentLabel: "Current",
-    currentTitle: "Current update",
-    historyLabel: "Releases",
+    intro: "Release highlights across MkBoard Desktop versions. All latest and historical installers are hosted on GitHub Releases.",
+    downloadCta: "Download on GitHub Releases",
+    currentLabel: "Latest",
+    currentTitle: "Current release",
+    historyLabel: "Release history",
     updatedAt: "Last updated"
   }
 } as const;
@@ -101,18 +104,6 @@ function imageCaption(image: ReleaseImage) {
   return image.caption?.[locale] ?? "";
 }
 
-function updatedAtDate(date: string) {
-  if (!date) return "";
-  const parsed = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return date;
-  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC"
-  }).format(parsed);
-}
-
 function shouldShowTitle(release: ReleaseEntry) {
   return Boolean(release.title?.[locale] && release.title[locale] !== release.summary[locale]);
 }
@@ -122,19 +113,29 @@ function releaseListItems(release: ReleaseEntry) {
   if (items.length > 0) return items;
   return release.summary?.[locale] ? [release.summary] : [];
 }
-
 ---
 
 <BaseLayout title={copy.title} description={copy.description}>
   <section class="changelog-page" aria-labelledby="changelog-heading">
     <header class="changelog-hero content-panel">
       <p class="section-badge">{copy.eyebrow}</p>
-      <h1 id="changelog-heading">{copy.heading}</h1>
-      <p>{copy.intro}</p>
+      <div class="changelog-hero-row">
+        <div>
+          <h1 id="changelog-heading">{copy.heading}</h1>
+          <p>{copy.intro}</p>
+        </div>
+        <a class="button primary" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">
+          <span>{copy.downloadCta}</span>
+          <ArrowUpRight size={16} strokeWidth={2.25} aria-hidden="true" />
+        </a>
+      </div>
       {currentRelease ? (
         <div class="changelog-current" aria-label={copy.currentTitle}>
-          <span class="changelog-current-badge">{copy.currentLabel}</span>
-          <strong>v{currentRelease.version}</strong>
+          <div class="changelog-current-head">
+            <span class="changelog-current-badge">{copy.currentLabel}</span>
+            <strong>v{currentRelease.version}</strong>
+            <time datetime={currentRelease.date}>{formatDate(currentRelease.date)}</time>
+          </div>
           <ul class="changelog-points changelog-current-points">
             {releaseListItems(currentRelease).map((item) => <li>{item[locale]}</li>)}
           </ul>
@@ -172,7 +173,7 @@ function releaseListItems(release: ReleaseEntry) {
     </div>
 
     <p class="changelog-updated">
-      {copy.updatedAt}: <time datetime={history.updatedAt}>{updatedAtDate(history.updatedAt)}</time>
+      {copy.updatedAt}: <time datetime={history.updatedAt}>{formatDate(history.updatedAt)}</time>
     </p>
   </section>
 </BaseLayout>

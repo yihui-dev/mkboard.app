@@ -1,31 +1,36 @@
 ---
-title: "Intro"
-description: "Understand what MkBoard is and how it brings scripts, storyboards, assets, and video drafts into one workflow."
+title: "Overview"
+description: "See how MkBoard turns raw scripts into structured A-Roll & B-Roll storyboards, 4K motion graphics, BYOK media assets, and synced voiceover previews."
 locale: "en"
-eyebrow: "Overview"
+eyebrow: "Chapter 1 · Overview"
+ctaLabel: "Start 5-Step Tutorial"
+ctaHref: "/docs/start"
 ---
+
+<video class="docs-video" src="/videos/hero-studio-tour.mp4" poster="/images/screenshots/05-storyboard-table.webp" autoplay loop muted playsinline controls></video>
 
 ## What MkBoard Is
 
-MkBoard is an AI storyboard workspace for video creators, course authors, ad teams, and animation makers. It turns an idea or script into an editable storyboard structure, then keeps every shot connected to references, characters, scenes, generated outputs, and video drafts.
+**MkBoard** is an **Apache-2.0 open-source, 100% local-first** AI storyboard and motion video studio for creators, educators, product teams, and visual storytellers.
 
-It is not only a script editor, and it is not a one-prompt video generator. MkBoard focuses on the production layer between planning and generation: storyboard breakdown, shot iteration, asset management, and repeatable project context.
+Instead of locking your work inside a cloud black-box prompt tool or credit subscription, MkBoard keeps your scripts, shot tables, SQLite database, and media files right on your machine (`~/Documents/MkBoard Projects`) while connecting directly to the **local CLI Agents** and **BYOK model keys** you already use.
 
-## Core Workflow
+![MkBoard English Home Dashboard](/images/screenshots/01-home-dashboard.webp)
 
-1. Add a script, story request, course draft, or product-ad brief.
-2. Let a local Agent split it into shots, visual notes, dialogue, asset needs, and execution notes.
-3. Refine shot order, framing, pacing, and scene details in the storyboard table.
-4. Attach reference images, character images, scene assets, and generation results.
-5. Generate a previewable video draft with HyperFrames, then keep iterating.
+## Core Workspace Architecture
 
-## Who It Is For
+Every MkBoard project brings five tightly connected views into one studio window:
 
-- Short-form creators who need shootable storyboards from narration, plots, or hooks.
-- Course authors who need to split long scripts into A-roll, B-roll, and support visuals.
-- Product and ad teams that iterate on selling points, shot lists, and asset versions.
-- Animation and AI video creators who want stable characters, scenes, shots, and pacing before generation.
+| Surface | What You Do Here |
+| --- | --- |
+| **Projects Home** | Manage local projects with dynamic B-Roll hover previews or custom multi-ratio cover art (`16:9`, `4:3`, `3:4`, `9:16`, `1:1`). |
+| **Script + Agent Sidebar** | Draft or paste talking-head, course, or launch scripts while collaborating with local CLI Agents (`Codex CLI`, `Claude Code`, `Antigravity`, `Cursor Agent`, `OpenCode`, `Kimi CLI`). |
+| **Storyboard Table** | Organize `A-ROLL` and `B-ROLL` shots, visual prompts, custom columns, 4K **HyperFrames** motion cards, and BYOK image/video generations. |
+| **Presentation Stage** | Review the entire board full-screen with **ElevenLabs `eleven_v4`** synced voiceovers, `1x–2x` speed control, and zero-jump cross-shot playback. |
+| **Assets & Cloud Sync** | Sync storyboards incrementally to your phone via LAN or self-hosted **Cloudflare R2**, then export approved clips straight to ChatCut, CapCut, Premiere, or Final Cut Pro. |
 
-## Next Step
+## Why Local-First + BYOK?
 
-If your local environment is not ready yet, start with installation. You only need to connect Codex CLI or Claude Code; HyperFrames, Chrome, and FFmpeg are bundled with the full MkBoard installer.
+- **Zero Accounts or Credit Markups**: Free forever under Apache-2.0. Bring your own keys (`OpenAI`, `Google Gemini`, `KIE / Seedance`, `ElevenLabs`) stored locally with `0600` permissions.
+- **Bundled 4K Rendering Engine**: Full installers ship with **HyperFrames CLI**, **Chrome Headless Shell**, and **FFmpeg / ffprobe**—render editable 4K motion graphics with zero `Node.js` or `PATH` setup.
+- **Controllable Shot-by-Shot Iteration**: Regenerate a single frame, swap a shot from static image to 4K motion graphic, or tweak narration without redoing your whole video.
