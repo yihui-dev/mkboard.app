@@ -7,16 +7,24 @@ on:
         description: Platform to build
         type: choice
         required: true
-        default: both
+        default: android
         options:
           - both
           - android
           - ios
+      release_tag:
+        description: Optional GitHub Release tag to attach APK to (e.g. v0.3.3)
+        type: string
+        required: false
+        default: ""
       upload_testflight:
         description: Upload signed iOS IPA to TestFlight
         type: boolean
         required: false
-        default: true
+        default: false
+
+permissions:
+  contents: write
 
 concurrency:
   group: mobile-release-${{ github.ref }}
@@ -25,7 +33,7 @@ concurrency:
 jobs:
   android:
     if: ${{ inputs.platform == 'both' || inputs.platform == 'android' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -37,22 +45,51 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install mobile dependencies
         working-directory: apps/mobile
         run: npm ci
 
-      - name: Build Android arm64 APK
+      - name: Prebuild & assemble Android arm64 APK
         working-directory: apps/mobile
-        run: npm run apk:arm64
+        env:
+          CI: "1"
+          EXPO_NO_GIT_STATUS: "1"
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m"
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pexpo.useLegacyPackaging=true \
+            -Pandroid.enableMinifyInReleaseBuilds=true \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+            --no-daemon
+          cd ..
+          RAW_TAG="${{ inputs.release_tag }}"
+          VER="${RAW_TAG#v}"
+          if [ -z "$VER" ]; then
+            VER=$(node -p "require('./package.json').version")
+          fi
+          mkdir -p releases
+          cp android/app/build/outputs/apk/release/app-release.apk "releases/MkBoard-Mobile-${VER}-android-arm64.apk"
+          ls -lh releases/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: mkboard-mobile-android-apk
-          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          path: apps/mobile/releases/MkBoard-Mobile-*-android-arm64.apk
           retention-days: 14
+
+      - name: Attach Android APK to GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release upload "$TAG" apps/mobile/releases/MkBoard-Mobile-*-android-arm64.apk --clobber
 
   ios:
     if: ${{ inputs.platform == 'both' || inputs.platform == 'ios' }}

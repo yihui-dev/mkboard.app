@@ -7,10 +7,10 @@
 
   [![Release](https://img.shields.io/github/v/release/yihui-dev/mkboard.app?style=flat-square&color=09090b&label=Release)](https://github.com/yihui-dev/mkboard.app/releases/latest)
   [![License](https://img.shields.io/badge/License-Apache--2.0-09090b?style=flat-square)](./LICENSE)
-  [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-52525b?style=flat-square)](https://github.com/yihui-dev/mkboard.app/releases)
+  [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-52525b?style=flat-square)](https://github.com/yihui-dev/mkboard.app/releases)
   [![Architecture](https://img.shields.io/badge/100%25%20Local--First-BYOK-eab308?style=flat-square&labelColor=09090b)](https://mkboard.app/docs)
 
-  [**Download Installers**](https://github.com/yihui-dev/mkboard.app/releases) · [**Website**](https://mkboard.app) · [**Documentation**](https://mkboard.app/docs) · [**Quickstart Guide**](https://mkboard.app/docs/start) · [**简体中文 README**](./README.zh-CN.md)
+  [**Download Installers & APK**](https://github.com/yihui-dev/mkboard.app/releases) · [**Website**](https://mkboard.app) · [**Documentation**](https://mkboard.app/docs) · [**Quickstart Guide**](https://mkboard.app/docs/start) · [**简体中文 README**](./README.zh-CN.md)
 </div>
 
 <br />
@@ -29,9 +29,9 @@ Going from a written script to timeline-ready B-roll usually means juggling sepa
 
 - **100% Local-First & Zero Lock-In** — Scripts, shot tables, custom covers, SQLite databases, and media files live strictly in `~/Documents/MkBoard Projects` on your own machine. Zero cloud accounts, zero subscriptions, zero credit packs.
 - **Native Multi-CLI Agent & MCP Bridge** — Connect the local coding agents you already use (**Codex CLI**, **Claude Code**, **Antigravity**, **Cursor Agent**, **OpenCode**, **Kimi CLI**) plus two-way **MCP** (`stdio` + Streamable HTTP `/mcp`).
-- **Bundled 4K Motion Runtime** — Official installers ship with **HyperFrames CLI**, **Chrome Headless Shell**, and **FFmpeg / ffprobe** out of the box (plus Node.js 22 on Windows). Render crisp, editable 4K motion graphics without installing Node or touching `PATH`.
+- **Bundled 4K Motion Runtime** — Official desktop installers ship with **HyperFrames CLI**, **Chrome Headless Shell**, and **FFmpeg / ffprobe** out of the box (plus Node.js 22 on Windows). Render crisp, editable 4K motion graphics without installing Node or touching `PATH`.
 - **Bring Your Own Key (BYOK)** — Plug in your own **OpenAI (GPT Image)**, **Google Gemini**, **KIE (Seedance)**, and **ElevenLabs (`eleven_v4`)** keys stored locally with `0600` permissions.
-- **Zero-Jump Synced Review & Mobile Sync** — Review full-screen animatics with frame-accurate ElevenLabs `eleven_v4` voiceovers (`1x–2x`), share over LAN/Tailscale via Web Companion, or sync incrementally to your phone via self-hosted **Cloudflare R2**.
+- **Mobile Companion & Self-Hosted Cloud Sync** — Review full-screen animatics with frame-accurate ElevenLabs `eleven_v4` voiceovers (`1x–2x`), pair over LAN/Tailscale, or sync incrementally to the native **Android phone & foldable app** via your own **Cloudflare R2** bucket.
 
 ---
 
@@ -47,7 +47,7 @@ Going from a written script to timeline-ready B-roll usually means juggling sepa
 | ![Storyboard Table](docs/media/05-storyboard-table.webp) | ![Presentation Stage](docs/media/06-presentation-preview.webp) |
 | Manage shot categories, prompts, 4K HyperFrames motion graphics, and BYOK image/video takes in one table. | Preview synced ElevenLabs `eleven_v4` narration with zero-jump frame-0 cross-shot auto-advance. |
 
-| 5. Local CLI Scanner & Bundled 4K Runtime | 6. Local BYOK Keys & R2 Mobile Sync |
+| 5. Local CLI Scanner & Bundled 4K Runtime | 6. Local BYOK Keys & Voice Studio |
 | --- | --- |
 | ![Settings Runtime](docs/media/08-settings-agents-runtime.webp) | ![Settings BYOK Keys](docs/media/09-settings-byok-keys.webp) |
 | Auto-detect installed CLI tools, toggle MCP Bridge, and verify bundled 4K rendering tools in one click. | Keep API keys strictly local (`0600` permissions) or pass them via environment variables. |
@@ -56,7 +56,7 @@ Going from a written script to timeline-ready B-roll usually means juggling sepa
 
 ## Download & Install
 
-Grab the latest verified installer from [**GitHub Releases**](https://github.com/yihui-dev/mkboard.app/releases):
+Grab the latest verified desktop installers and Android APK from [**GitHub Releases**](https://github.com/yihui-dev/mkboard.app/releases):
 
 | Platform | Architecture | Package | Signing / Runtime Notes |
 | --- | --- | --- | --- |
@@ -64,6 +64,33 @@ Grab the latest verified installer from [**GitHub Releases**](https://github.com
 | **macOS** | Intel (`x64`) | `MkBoard-*-mac-x64.dmg` | Apple Developer ID signed, notarized & stapled |
 | **Windows** | Windows 10/11 (`x64`) | `MkBoard-Setup-*-win-x64.exe` | Includes pinned Node.js 22 + HyperFrames + FFmpeg |
 | **Linux** | `x86_64` / `amd64` | `.AppImage` / `.deb` | Standalone desktop bundle |
+| **Android** | Phone & Foldable (`arm64`) | `MkBoard-Mobile-*-android-arm64.apk` | Native mobile storyboard & voiceover review app |
+
+---
+
+## Mobile App Connection & Cloud Sync
+
+MkBoard supports **two zero-lock-in ways** to connect your phone, foldable, or tablet to your desktop projects—without relying on any MkBoard cloud server:
+
+![Mobile Cloud Sync & QR Pairing](docs/media/11-settings-cloud-sync.webp)
+
+### Mode A: Native Android App + Self-Hosted Cloudflare R2 Sync (Review Anywhere)
+Sync active storyboard frames, videos, scripts, and ElevenLabs `eleven_v4` voiceovers incrementally (`sha256` content-addressed dedup + R2 multipart upload + HTTP `206` Range video streaming) to your own Cloudflare account:
+
+1. **Deploy your self-hosted Sync Worker (`apps/sync-worker`)** in one command:
+   ```bash
+   ./apps/sync-worker/scripts/setup-cloudflare.sh
+   ```
+   *(Automatically creates the `mkboard-sync` R2 bucket, generates a random `SYNC_TOKEN` secret, and deploys your Cloudflare Worker.)*
+2. **Connect MkBoard Desktop**: Open **Settings → Cloud Sync**, paste your Worker URL and `SYNC_TOKEN`, and click **Save**. Enable **Auto-sync** or click **Sync** in the workspace header to push changes incrementally.
+3. **Pair the Android App**: Install `MkBoard-Mobile-*-android-arm64.apk` from [GitHub Releases](https://github.com/yihui-dev/mkboard.app/releases) on your Android phone or foldable (supports split-view layout on foldables & tablets), tap **Scan QR Code**, and scan the QR shown in **Settings → Cloud Sync**.
+
+### Mode B: Local Wi-Fi / Tailscale Web Companion (Instant Live Workspace)
+Need full read/write studio access from an iPad or phone on the same network?
+```bash
+pnpm --filter @mkboard/desktop start:web --lan
+```
+Scan the generated `#token=<256-bit-secret>` pairing QR code on any mobile/tablet browser over LAN (`192.168.x.x`) or Tailscale (`100.x.y.z`).
 
 ---
 
@@ -80,7 +107,7 @@ Grab the latest verified installer from [**GitHub Releases**](https://github.com
 ### BYOK Media, Voice & Sync
 - **Image & Video Generation**: `OPENAI_API_KEY` (GPT Image), `GEMINI_API_KEY` (Google Gemini), `KIE_API_KEY` (Seedance & video models)
 - **Synced Voiceover**: `ELEVENLABS_API_KEY` (defaults to `eleven_v4` with local audio caching)
-- **Mobile Review Sync (Optional)**: Self-hosted Cloudflare Worker + R2 bucket with QR pairing
+- **Mobile Review Sync (Optional)**: Self-hosted Cloudflare Worker + R2 bucket (`apps/sync-worker`)
 
 ---
 
@@ -96,8 +123,11 @@ pnpm install
 # 2. Launch MkBoard Desktop (Electron + Vite HMR)
 pnpm --filter @mkboard/desktop dev
 
-# 3. Or launch Standalone Headless + Browser Web Companion (no Electron window needed)
+# 3. Launch Standalone Headless + Browser Web Companion
 pnpm --filter @mkboard/desktop start:web
+
+# 4. Launch Mobile Companion (Expo / React Native)
+npm --prefix apps/mobile install && npm --prefix apps/mobile run start
 ```
 
 ### Build Unsigned Community Installers (Zero Secrets Required)
@@ -111,6 +141,9 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @mkboard/desktop run dist:win:os
 
 # Linux (.AppImage + .deb)
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @mkboard/desktop run dist:linux
+
+# Android (.apk arm64, requires Java 21 + Android SDK)
+npm --prefix apps/mobile run apk:arm64
 ```
 
 > **Note for self-built unsigned macOS binaries**: Official builds on [GitHub Releases](https://github.com/yihui-dev/mkboard.app/releases) are signed and notarized by Apple. If you compile an unsigned build locally without an Apple Developer certificate, run `xattr -cr /Applications/MkBoard.app` on first launch.
@@ -122,11 +155,13 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @mkboard/desktop run dist:linux
 ```text
 mkboard.app/
 ├── apps/
-│   ├── desktop/     # Electron + React local-first studio, SQLite store, MCP server & Web Companion
-│   └── web/         # Official website & bilingual documentation (Astro)
+│   ├── desktop/      # Electron + React local-first studio, SQLite store, MCP server & Web Companion
+│   ├── mobile/       # Native Android & iOS storyboard review app (phone & foldable split-view)
+│   ├── sync-worker/  # Self-hosted Cloudflare Worker + R2 incremental storyboard sync service
+│   └── web/          # Official website & bilingual documentation (Astro)
 ├── docs/
-│   └── media/       # Product screenshots & walkthrough media
-└── LICENSE          # Apache-2.0 License
+│   └── media/        # Product screenshots & walkthrough media
+└── LICENSE           # Apache-2.0 License
 ```
 
 ## License

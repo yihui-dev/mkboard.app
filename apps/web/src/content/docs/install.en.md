@@ -10,6 +10,7 @@ eyebrow: "Chapter 2 · Installation"
 - **macOS (Apple Silicon `arm64` & Intel `x64`)**: Official `.dmg` installers on GitHub Releases are **Apple Developer ID signed, notarized, and stapled**. Drag `MkBoard.app` into `/Applications` and open directly—no Gatekeeper workarounds required.
 - **Windows 10/11 (`x64`)**: Run `MkBoard-Setup-*-win-x64.exe`. The installer bundles a pinned **Node.js 22** runtime alongside FFmpeg and Chrome Headless Shell.
 - **Linux (`x86_64`)**: Make the `.AppImage` executable (`chmod +x MkBoard-*.AppImage`) or install the `.deb` package on Ubuntu/Debian.
+- **Android (`arm64`)**: Install `MkBoard-Mobile-*-android-arm64.apk` on your Android phone or foldable device to scan the QR code from **Settings → Cloud Sync** and review synced storyboards & voiceovers on the go.
 
 > **Building from source?** Community builds compiled locally without an Apple Developer certificate are unsigned by default (`identity: null`). Only for self-built unsigned macOS binaries, run `xattr -cr /Applications/MkBoard.app` if Gatekeeper prompts on first launch.
 

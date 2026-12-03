@@ -25,12 +25,15 @@ eyebrow: "第 5 章 · 连播、同步与导出"
 
 ![全屏分镜演示舞台](/images/screenshots/06-presentation-preview.webp)
 
-## 3. 手机与 iPad 多端审片（局域网协同 + Cloudflare R2 云同步）
+## 3. Android 手机 / 折叠屏审片端与 Cloudflare R2 同步
 
-离开电脑桌时，MkBoard 提供两种完全自主可控的移动端审片方式：
+离开电脑桌时，MkBoard 提供两种完全自主可控的移动端连接与审片方式：
 
-1. **局域网 / Tailscale Web Companion**：开启本地协同服务后生成带 256-bit 随机令牌的配对二维码，同一 Wi-Fi 或 Tailscale 内网下的手机与 iPad 扫码即可实时浏览完整工作台。
-2. **自托管 Cloudflare R2 手机增量同步**：在 **Settings → Cloud Sync（云同步）** 填入你自己的 Cloudflare Worker 地址与同步令牌，点击项目顶部的 **Sync** 按钮（或开启自动同步），即可将最新分镜画面与旁白增量推送到手机端随时审阅。
+1. **Android 原生审片 App + 自托管 Cloudflare R2 增量云同步**：
+   - **一键部署自有同步服务**：运行仓库内置脚本 `./apps/sync-worker/scripts/setup-cloudflare.sh`，自动创建你自己的 `mkboard-sync` R2 存储桶、生成随机 `SYNC_TOKEN` 并部署 Worker（零数据库、支持 `sha256` 增量去重与大文件分片上传）。
+   - **桌面端绑定同步**：在桌面端 **Settings → Cloud Sync** 填入 Worker 地址与 `SYNC_TOKEN`，开启自动增量同步或点击工作区顶部的 **Sync** 按钮。
+   - **手机扫码即连**：从 [GitHub Releases](https://github.com/yihui-dev/mkboard.app/releases) 下载安装 `MkBoard-Mobile-*-android-arm64.apk`（原生适配直板手机与折叠屏双栏分屏视图），打开相机扫描桌面端二维码即可随时随地同步审看分镜画面与配音。
+2. **局域网 / Tailscale Web Companion**：开启本地协同服务后生成带 256-bit 随机令牌的配对二维码，同一 Wi-Fi 或 Tailscale 内网下的手机与 iPad 浏览器扫码即可直接访问完整工作台。
 
 ![设置页 Cloud Sync — 自托管 Cloudflare R2 手机端分镜同步](/images/screenshots/11-settings-cloud-sync.webp)
 

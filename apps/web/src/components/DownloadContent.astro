@@ -11,27 +11,29 @@ const { locale, variant = "embedded" } = Astro.props;
 
 const copyMap = {
   zh: {
-    heading: "前往 GitHub Releases 下载最新版",
-    body: "所有桌面端安装包统一在 GitHub Releases 发布并持续更新，请根据你的系统下载对应安装包：",
+    heading: "前往 GitHub Releases 下载最新版（桌面端 & 安卓手机端）",
+    body: "所有桌面端与 Android 审片端安装包统一在 GitHub Releases 发布并持续更新：",
     cta: "打开 GitHub Releases",
     guideLink: "查看安装与配置说明",
     platforms: [
       { name: "macOS（Apple Silicon）", pkg: "MkBoard-*-mac-arm64.dmg · Apple 官方签名与公证" },
       { name: "macOS（Intel）", pkg: "MkBoard-*-mac-x64.dmg · Apple 官方签名与公证" },
       { name: "Windows 10/11（x64）", pkg: "MkBoard-Setup-*-win-x64.exe · 内置完整视频运行时" },
-      { name: "Linux（x86_64）", pkg: "MkBoard-*-linux-x86_64.AppImage / amd64.deb" }
+      { name: "Linux（x86_64）", pkg: "MkBoard-*-linux-x86_64.AppImage / amd64.deb" },
+      { name: "Android（手机 / 折叠屏审片端）", pkg: "MkBoard-Mobile-*-android-arm64.apk · 扫码同步分镜与配音" }
     ]
   },
   en: {
-    heading: "Download the Latest Release on GitHub",
-    body: "All desktop installers are published directly on GitHub Releases so you always get the newest version:",
+    heading: "Download the Latest Release on GitHub (Desktop & Android)",
+    body: "All desktop installers and the Android companion APK are published directly on GitHub Releases:",
     cta: "Open GitHub Releases",
     guideLink: "Read installation guide",
     platforms: [
       { name: "macOS (Apple Silicon)", pkg: "MkBoard-*-mac-arm64.dmg · Apple signed & notarized" },
       { name: "macOS (Intel)", pkg: "MkBoard-*-mac-x64.dmg · Apple signed & notarized" },
       { name: "Windows 10/11 (x64)", pkg: "MkBoard-Setup-*-win-x64.exe · Bundled video runtime" },
-      { name: "Linux (x86_64)", pkg: "MkBoard-*-linux-x86_64.AppImage / amd64.deb" }
+      { name: "Linux (x86_64)", pkg: "MkBoard-*-linux-x86_64.AppImage / amd64.deb" },
+      { name: "Android (Phone & Foldable App)", pkg: "MkBoard-Mobile-*-android-arm64.apk · QR storyboard & voiceover sync" }
     ]
   }
 } as const;

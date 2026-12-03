@@ -1,6 +1,6 @@
 {
   "name": "@mkboard/mobile",
-  "version": "0.2.0",
+  "version": "0.3.3",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -26,7 +26,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "apk:arm64": "cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true --no-daemon",
+    "android:prebuild": "EXPO_NO_GIT_STATUS=1 CI=1 npx expo prebuild --platform android --no-install",
+    "apk:arm64": "test -d android || EXPO_NO_GIT_STATUS=1 CI=1 npx expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true --no-daemon",
     "ios:prebuild": "node scripts/build-ios.mjs --prebuild-only",
     "ios:ipa": "node scripts/build-ios.mjs",
     "ios:testflight": "node scripts/build-ios.mjs --upload"

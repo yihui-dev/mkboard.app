@@ -2,7 +2,7 @@
   "expo": {
     "name": "MkBoard",
     "slug": "mkboard-mobile",
-    "version": "0.2.0",
+    "version": "0.3.3",
     "scheme": "mkboard-sync",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "app.mkboard.mobile",
-      "versionCode": 2,
+      "versionCode": 3,
       "backgroundColor": "#111317",
       "adaptiveIcon": {
         "backgroundColor": "#111318",

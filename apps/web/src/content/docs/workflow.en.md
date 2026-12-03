@@ -25,12 +25,15 @@ Click **Present** inside any project workspace to review your storyboard like a 
 
 ![Full-Screen Synced Presentation Stage](/images/screenshots/06-presentation-preview.webp)
 
-## 3. Mobile & iPad Review (LAN Companion + Cloudflare R2 Sync)
+## 3. Mobile & Foldable Review (Android App + Cloudflare R2 Sync + LAN Companion)
 
 MkBoard gives you two zero-lock-in ways to review storyboards away from your desk:
 
-1. **LAN / Tailscale Web Companion**: Expose your live desktop workspace over local Wi-Fi (`192.168.x.x`) or Tailscale (`100.x.y.z`) protected by a 256-bit random `#token=` QR code.
-2. **Self-Hosted Cloudflare R2 Mobile Sync**: Open **Settings → Cloud Sync**, connect your own Cloudflare Worker + R2 bucket URL and token, and click **Sync** in the workspace top bar (or enable **Auto Sync**) to push incremental shot frames and ElevenLabs voiceovers to your phone.
+1. **Android Companion App + Self-Hosted Cloudflare R2 Sync**:
+   - Deploy your own zero-database sync Worker in one command: `./apps/sync-worker/scripts/setup-cloudflare.sh` (creates your `mkboard-sync` R2 bucket, generates a `SYNC_TOKEN`, and deploys the Worker).
+   - Paste your Worker URL and `SYNC_TOKEN` in **MkBoard Desktop → Settings → Cloud Sync** (enable **Auto-sync** or click **Sync** in the workspace top bar for incremental `sha256` deduped uploads).
+   - Install `MkBoard-Mobile-*-android-arm64.apk` from [GitHub Releases](https://github.com/yihui-dev/mkboard.app/releases) on your Android phone or foldable (supports landscape & foldable split-view!) and scan the pairing QR code.
+2. **LAN / Tailscale Web Companion**: Expose your live desktop workspace over local Wi-Fi (`192.168.x.x`) or Tailscale (`100.x.y.z`) protected by a 256-bit random `#token=` QR code for any mobile or iPad browser.
 
 ![Settings Cloud Sync — Self-Hosted Cloudflare R2 Mobile Review](/images/screenshots/11-settings-cloud-sync.webp)
 
