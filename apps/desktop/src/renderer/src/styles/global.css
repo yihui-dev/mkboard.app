@@ -27330,3 +27330,386 @@ button.skg-card:hover .skg-footer-cta svg {
     flex-wrap: wrap;
   }
 }
+
+/* ============================================================
+   Script Markdown Typography & Workspace Tab Shortcut Hints
+   ============================================================ */
+
+.rich-text-editor h1,
+.rich-text-editor h2,
+.rich-text-editor h3,
+.rich-text-editor h4 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.32;
+  color: #161a20;
+  margin-top: 28px;
+  margin-bottom: 14px;
+}
+
+.rich-text-editor .ProseMirror > h1:first-child,
+.rich-text-editor .ProseMirror > h2:first-child,
+.rich-text-editor .ProseMirror > h3:first-child,
+.rich-text-editor .ProseMirror > h4:first-child {
+  margin-top: 0;
+}
+
+.rich-text-editor h1 {
+  font-size: 27px;
+  font-weight: 760;
+  line-height: 1.26;
+  margin-bottom: 18px;
+}
+
+.rich-text-editor h2 {
+  font-size: 21px;
+  font-weight: 720;
+  margin-top: 30px;
+}
+
+.rich-text-editor h3 {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.rich-text-editor h4 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.rich-text-editor strong,
+.rich-text-editor b {
+  font-weight: 700;
+  color: #12151a;
+}
+
+.rich-text-editor em,
+.rich-text-editor i {
+  font-style: italic;
+}
+
+.rich-text-editor s,
+.rich-text-editor del {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.rich-text-editor blockquote {
+  margin: 16px 0 20px;
+  padding: 12px 16px;
+  border-left: 3.5px solid var(--primary-strong);
+  border-radius: 0 8px 8px 0;
+  background: rgba(243, 244, 246, 0.72);
+  color: #424954;
+}
+
+.rich-text-editor blockquote p {
+  margin-bottom: 8px;
+}
+
+.rich-text-editor blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-editor hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 26px 0;
+}
+
+.rich-text-editor ul,
+.rich-text-editor ol {
+  padding-left: 24px;
+  margin: 12px 0 18px;
+  list-style-position: outside;
+}
+
+.rich-text-editor ul {
+  list-style-type: disc;
+}
+
+.rich-text-editor ul ul {
+  list-style-type: circle;
+  margin: 6px 0;
+}
+
+.rich-text-editor ul ul ul {
+  list-style-type: square;
+}
+
+.rich-text-editor ol {
+  list-style-type: decimal;
+}
+
+.rich-text-editor li {
+  margin: 5px 0;
+  padding-left: 4px;
+}
+
+.rich-text-editor li::marker {
+  color: #7c8491;
+  font-weight: 600;
+}
+
+.rich-text-editor li > p {
+  margin-bottom: 4px;
+}
+
+.rich-text-editor li > p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-editor code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #f1f3f6;
+  color: #1f242c;
+}
+
+.rich-text-editor pre {
+  margin: 16px 0 20px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #f6f7f9;
+  overflow-x: auto;
+  line-height: 1.56;
+}
+
+.rich-text-editor pre code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: inherit;
+}
+
+.rich-text-editor a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root[data-theme="dark"] .rich-text-editor h1,
+:root[data-theme="dark"] .rich-text-editor h2,
+:root[data-theme="dark"] .rich-text-editor h3,
+:root[data-theme="dark"] .rich-text-editor h4 {
+  color: #f3f6fb;
+}
+
+:root[data-theme="dark"] .rich-text-editor strong,
+:root[data-theme="dark"] .rich-text-editor b {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .rich-text-editor blockquote {
+  background: rgba(255, 255, 255, 0.045);
+  border-left-color: var(--primary-strong);
+  color: #cfd7e3;
+}
+
+:root[data-theme="dark"] .rich-text-editor hr {
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="dark"] .rich-text-editor li::marker {
+  color: #939eae;
+}
+
+:root[data-theme="dark"] .rich-text-editor code {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6edf7;
+}
+
+:root[data-theme="dark"] .rich-text-editor pre {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e6edf7;
+}
+
+:root[data-theme="dark"] .rich-text-editor a {
+  color: #7eb0ff;
+}
+
+.workspace-tabs-root,
+.workspace-tabs-container,
+.workspace-tabs-list {
+  overflow: visible;
+}
+
+.workspace-tab-trigger {
+  position: relative;
+  overflow: visible;
+}
+
+.workspace-tab-trigger-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+}
+
+.workspace-tab-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translate(-50%, -3px);
+  z-index: var(--layer-popover);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #181c22;
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease 0ms,
+    transform 120ms ease 0ms,
+    visibility 0ms linear 120ms;
+}
+
+.workspace-tab-tooltip-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(248, 250, 252, 0.92);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.workspace-tab-trigger:hover .workspace-tab-tooltip,
+.workspace-tab-trigger:focus-visible .workspace-tab-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 130ms ease 140ms,
+    transform 130ms ease 140ms,
+    visibility 0ms linear 140ms;
+}
+
+:root[data-theme="dark"] .workspace-tab-tooltip {
+  background: #272f3d;
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="dark"] .workspace-tab-tooltip-kbd {
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+}
+
+/* ============================================================
+   Presentation Description Vertical Drag Resize
+   ============================================================ */
+
+.storyboard-presentation-dialog.is-resizing-description .storyboard-presentation-stage {
+  pointer-events: none;
+}
+
+.storyboard-presentation-description {
+  position: relative;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-top: 16px;
+  overflow: visible;
+  z-index: 10;
+}
+
+.storyboard-presentation-description-resize-handle {
+  position: absolute;
+  top: -9px;
+  left: 0;
+  right: 0;
+  height: 18px;
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  touch-action: none;
+  outline: none;
+}
+
+.storyboard-presentation-description-resize-handle::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 120ms ease;
+}
+
+.storyboard-presentation-description-resize-handle::after {
+  content: "";
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: 0 0 0 2px #111318;
+  transition:
+    width 120ms ease,
+    background 120ms ease;
+}
+
+.storyboard-presentation-description-resize-handle:hover::before,
+.storyboard-presentation-description-resize-handle:focus-visible::before,
+.storyboard-presentation-description-resize-handle.dragging::before {
+  background: rgba(255, 215, 107, 0.45);
+}
+
+.storyboard-presentation-description-resize-handle:hover::after,
+.storyboard-presentation-description-resize-handle:focus-visible::after,
+.storyboard-presentation-description-resize-handle.dragging::after {
+  width: 76px;
+  background: var(--primary-strong);
+}
+
+.storyboard-presentation-description p {
+  min-height: 0;
+  max-height: none;
+  height: 100%;
+  margin: 0;
+  padding-right: 6px;
+  overflow-y: auto;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-width: thin;
+}
+
+.storyboard-presentation-description p::-webkit-scrollbar {
+  width: 8px;
+}
+
+.storyboard-presentation-description p::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.storyboard-presentation-description p::-webkit-scrollbar-thumb {
+  border: 2px solid #111318;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.storyboard-presentation-description p::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.44);
+}

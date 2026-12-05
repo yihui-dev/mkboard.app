@@ -1,10 +1,48 @@
 {
-  "updatedAt": "2026-11-25",
+  "updatedAt": "2026-12-05",
   "currentVersions": {
-    "production": "0.3.3",
-    "dev": "0.3.3"
+    "production": "0.3.4",
+    "dev": "0.3.4"
   },
   "releases": [
+    {
+      "version": "0.3.4",
+      "date": "2026-12-05",
+      "title": {
+        "zh": "脚本 Markdown 渲染、Tab 快捷键切换与演示审片体验升级",
+        "en": "Script Markdown Rendering, Tab Switching Shortcuts & Presentation UX Polish"
+      },
+      "summary": {
+        "zh": "脚本编辑器接入 @tiptap/markdown 与 marked，全面支持 Markdown 实时渲染、粘贴与 MCP 写入转换；新增 Cmd/Ctrl+1/2/3 与 Ctrl+Tab 快速切换工作区 Tab；修复演示页「朗读本镜」从头朗读并支持向上拖拽展开内容描述区。",
+        "en": "Added full Markdown rendering in the Script editor via @tiptap/markdown and marked (including legacy scripts, clipboard paste, and MCP writes); added Cmd/Ctrl+1/2/3 and Ctrl+Tab workspace tab shortcuts with hover tooltips; fixed Read this shot to always restart from 0:00 and made the presentation description panel vertically resizable."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh": "更新亮点",
+            "en": "Highlights"
+          },
+          "items": [
+            {
+              "zh": "脚本页全面支持 Markdown 渲染（标题、引用、中文标点加粗、分割线、列表、代码块），自动升级已有旧项目脚本、支持直接粘贴 Markdown 与 MCP 写入渲染，并剥离语法符号保持逐字稿朗读纯净",
+              "en": "Full Markdown rendering in the Script tab (headings, blockquotes, CJK-safe bold, dividers, lists, code blocks) with automatic upgrade of existing projects, smart clipboard paste, MCP script conversion, and clean TTS stripping"
+            },
+            {
+              "zh": "新增工作区 Tab 快捷键：macOS 按 ⌘1/⌘2/⌘3（Windows/Linux 按 Ctrl+1/2/3）或 Ctrl+Tab 快速切换「脚本 / 分镜制作 / 素材」，鼠标悬停 Tab 显示快捷键 Tooltip",
+              "en": "Added workspace tab shortcuts: ⌘1/⌘2/⌘3 on macOS (Ctrl+1/2/3 on Windows/Linux) and Ctrl+Tab cycling with hover shortcut tooltips"
+            },
+            {
+              "zh": "修复分镜演示页「朗读本镜」受自动播放进度影响从半截开读的问题，点击后固定将本镜配音与画面同步归零从 0:00 朗读",
+              "en": "Fixed Read this shot in presentation mode resuming mid-shot from auto-played video offsets so narration and video always restart cleanly at 0:00"
+            },
+            {
+              "zh": "分镜演示页「内容描述」区支持按住顶部手柄向上拖拽调高，上方画面等比自适应缩小，双击拖拽条可一键恢复默认高度",
+              "en": "Made the presentation description panel vertically resizable via its top drag handle with proportional stage resizing, persisted height, and double-click reset"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.3.3",
       "date": "2026-11-25",

@@ -15,6 +15,7 @@ import {
   splitTextIntoSpeechSegments,
   stripScriptHtmlToPlainText
 } from "../../shared";
+import { markdownToScriptHtml, normalizeScriptHtmlMarkdown } from "../../script-markdown";
 import type {
   AgentCliId,
   AgentOperation,
@@ -452,7 +453,11 @@ async function createProject(deps: McpHostDeps, args: Record<string, unknown>) {
   if (!deps.createProject) throw new Error("当前 MkBoard 版本不支持通过 MCP 创建项目。");
   const name = requireString(args.name, "name");
   const scriptHtml =
-    typeof args.scriptHtml === "string" && args.scriptHtml.trim() ? args.scriptHtml : typeof args.scriptText === "string" ? plainTextToScriptHtml(args.scriptText) : "";
+    typeof args.scriptHtml === "string" && args.scriptHtml.trim()
+      ? normalizeScriptHtmlMarkdown(args.scriptHtml)
+      : typeof args.scriptText === "string"
+        ? plainTextToScriptHtml(args.scriptText)
+        : "";
   const detail = deps.createProject({
     name,
     templateId: typeof args.templateId === "string" ? args.templateId.trim() : "",
@@ -525,7 +530,12 @@ function readProject(deps: McpHostDeps, args: Record<string, unknown>) {
 
 function updateScript(deps: McpHostDeps, args: Record<string, unknown>) {
   const projectId = resolveProjectId(deps, args);
-  const scriptHtml = typeof args.scriptHtml === "string" && args.scriptHtml.trim() ? args.scriptHtml : typeof args.scriptText === "string" ? plainTextToScriptHtml(args.scriptText) : "";
+  const scriptHtml =
+    typeof args.scriptHtml === "string" && args.scriptHtml.trim()
+      ? normalizeScriptHtmlMarkdown(args.scriptHtml)
+      : typeof args.scriptText === "string"
+        ? plainTextToScriptHtml(args.scriptText)
+        : "";
   if (!scriptHtml.trim()) throw new Error("请提供 scriptHtml 或 scriptText。");
   applyOperations(deps, projectId, [{ type: "update_script", scriptHtml }], "update_script");
   return { updated: true, scriptText: htmlToPlainText(deps.store.getProject(projectId).scriptHtml) };
@@ -1488,19 +1498,14 @@ function assertReadableAbsoluteFile(filePath: string): void {
 }
 
 export function plainTextToScriptHtml(text: string): string {
-  return text
-    .replace(/\r\n/g, "\n")
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean)
-    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
-    .join("");
+  return markdownToScriptHtml(text);
 }
 
 export function htmlToPlainText(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|h[1-6]|li|blockquote|div)>/gi, "\n\n")
+    .replace(/<hr\s*\/?>/gi, "\n\n")
+    .replace(/<\/(p|h[1-6]|li|blockquote|div|pre)>/gi, "\n\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
@@ -1510,10 +1515,6 @@ export function htmlToPlainText(html: string): string {
     .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function readTab(value: unknown): WorkspaceTab | null {

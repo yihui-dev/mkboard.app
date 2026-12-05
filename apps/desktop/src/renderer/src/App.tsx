@@ -1,8 +1,23 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import Placeholder from "@tiptap/extension-placeholder";
+import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import {
+  hasRichClipboardHtml,
+  isBlockScriptMarkdown,
+  looksLikeScriptMarkdown,
+  markdownInlineToScriptHtml,
+  markdownToScriptHtml,
+  normalizeScriptHtmlMarkdown
+} from "../../script-markdown";
+import {
+  getWorkspaceTabAriaKeyShortcut,
+  getWorkspaceTabShortcutLabel,
+  isMacPlatform,
+  resolveWorkspaceTabShortcut
+} from "../../workspace-shortcuts";
 import { Joyride, type Placement, type Step, type TooltipRenderProps } from "react-joyride";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -1586,6 +1601,45 @@ function useElevenLabsSpeaker() {
 
 const presentationPlaybackRates = [1, 1.25, 1.5, 2] as const;
 const PRESENTATION_PLAYBACK_RATE_STORAGE_KEY = "mkboard.presentationPlaybackRate";
+const PRESENTATION_DESCRIPTION_HEIGHT_STORAGE_KEY = "mkboard.presentationDescriptionHeight";
+const PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT = 104;
+const PRESENTATION_DESCRIPTION_MIN_HEIGHT = 92;
+const PRESENTATION_DESCRIPTION_MAX_HEIGHT = 760;
+const PRESENTATION_STAGE_MIN_HEIGHT = 160;
+
+function clampPresentationDescriptionHeight(height: number, dialogHeight?: number): number {
+  const dynamicMax =
+    typeof dialogHeight === "number" && Number.isFinite(dialogHeight) && dialogHeight > 0
+      ? Math.max(
+          PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT,
+          Math.round(dialogHeight - 62 - 164 - PRESENTATION_STAGE_MIN_HEIGHT)
+        )
+      : PRESENTATION_DESCRIPTION_MAX_HEIGHT;
+  const maxHeight = Math.min(PRESENTATION_DESCRIPTION_MAX_HEIGHT, dynamicMax);
+  return Math.min(maxHeight, Math.max(PRESENTATION_DESCRIPTION_MIN_HEIGHT, Math.round(height)));
+}
+
+function readStoredPresentationDescriptionHeight(): number {
+  if (typeof window === "undefined") return PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT;
+  try {
+    const raw = window.localStorage.getItem(PRESENTATION_DESCRIPTION_HEIGHT_STORAGE_KEY);
+    if (!raw) return PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed)
+      ? clampPresentationDescriptionHeight(parsed)
+      : PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT;
+  } catch {
+    return PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT;
+  }
+}
+
+function persistPresentationDescriptionHeight(height: number) {
+  try {
+    window.localStorage.setItem(PRESENTATION_DESCRIPTION_HEIGHT_STORAGE_KEY, String(Math.round(height)));
+  } catch {
+    // Local storage can be unavailable in hardened shells; keep the in-memory height.
+  }
+}
 
 function readStoredPresentationPlaybackRate(): number {
   if (typeof window === "undefined") return 1;
@@ -14217,6 +14271,20 @@ function WorkspaceScreen({
     }
   }
 
+  useEffect(() => {
+    const mac = isMacPlatform();
+    function handleWorkspaceTabShortcut(event: KeyboardEvent) {
+      if (presentationIndex !== null) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const nextTab = resolveWorkspaceTabShortcut(event, tab, mac);
+      if (!nextTab) return;
+      event.preventDefault();
+      if (nextTab !== tab) setTab(nextTab);
+    }
+    window.addEventListener("keydown", handleWorkspaceTabShortcut);
+    return () => window.removeEventListener("keydown", handleWorkspaceTabShortcut);
+  }, [presentationIndex, setTab, tab]);
+
   function startAgentSidebarResize(event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
     const startX = event.clientX;
@@ -14588,35 +14656,74 @@ function ScriptPanel({
       })
       .catch(() => undefined);
   }, [speechVoiceId, scriptPlainText]);
+  const normalizedScriptHtml = useMemo(() => normalizeScriptHtmlMarkdown(scriptRichText), [scriptRichText]);
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const lastEmittedScriptHtmlRef = useRef<string | null>(null);
+  const lastAppliedScriptHtmlRef = useRef<string>(normalizedScriptHtml);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
         heading: {
-          levels: [1, 2, 3]
+          levels: [1, 2, 3, 4]
+        },
+        link: {
+          openOnClick: false
+        }
+      }),
+      Markdown.configure({
+        markedOptions: {
+          gfm: true,
+          breaks: true
         }
       }),
       Placeholder.configure({
         placeholder: t("script.placeholder")
       })
     ],
-    content: scriptRichText,
+    content: normalizedScriptHtml,
     editorProps: {
       attributes: {
         "aria-label": t("script.bodyLabel"),
         spellcheck: "false"
+      },
+      handlePaste: (_view, event) => {
+        const currentEditor = editorRef.current;
+        if (!currentEditor || currentEditor.isActive("codeBlock")) return false;
+        const plainText = event.clipboardData?.getData("text/plain") ?? "";
+        if (!plainText.trim()) return false;
+        const clipboardHtml = event.clipboardData?.getData("text/html") ?? "";
+        if (hasRichClipboardHtml(clipboardHtml)) return false;
+        if (!looksLikeScriptMarkdown(plainText)) return false;
+
+        const parsedHtml = isBlockScriptMarkdown(plainText)
+          ? markdownToScriptHtml(plainText)
+          : markdownInlineToScriptHtml(plainText);
+        if (!parsedHtml) return false;
+
+        event.preventDefault();
+        currentEditor.chain().focus().insertContent(parsedHtml).run();
+        return true;
       }
     },
     immediatelyRender: false,
     onUpdate: ({ editor: currentEditor }) => {
-      setScriptRichText(currentEditor.getHTML());
+      const nextHtml = currentEditor.getHTML();
+      lastEmittedScriptHtmlRef.current = nextHtml;
+      lastAppliedScriptHtmlRef.current = nextHtml;
+      setScriptRichText(nextHtml);
     }
   });
+  editorRef.current = editor;
 
   useEffect(() => {
     if (!editor) return;
-    if (editor.getHTML() === scriptRichText) return;
-    editor.commands.setContent(scriptRichText, { emitUpdate: false });
-  }, [editor, scriptRichText]);
+    if (scriptRichText === lastEmittedScriptHtmlRef.current) return;
+    if (normalizedScriptHtml === lastAppliedScriptHtmlRef.current) return;
+    lastAppliedScriptHtmlRef.current = normalizedScriptHtml;
+    if (editor.getHTML() === normalizedScriptHtml) return;
+    editor.commands.setContent(normalizedScriptHtml, { emitUpdate: false });
+  }, [editor, normalizedScriptHtml, scriptRichText]);
 
   return (
     <section className="tab-panel active" aria-label={t("script.label")}>
@@ -18735,7 +18842,7 @@ function StoryboardPresentationDialog({
   onIndexChange: (index: number | null) => void;
   onOpenVoiceSettings: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const activeCardRef = useRef<HTMLButtonElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
@@ -18754,6 +18861,8 @@ function StoryboardPresentationDialog({
   } = useElevenLabsSpeaker();
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(readStoredPresentationPlaybackRate);
+  const [descriptionHeight, setDescriptionHeight] = useState(readStoredPresentationDescriptionHeight);
+  const [isResizingDescription, setIsResizingDescription] = useState(false);
   const autoPlayRunRef = useRef(0);
   const narrationRunRef = useRef(0);
   const resumeCurrentShotOnAutoPlayRef = useRef(false);
@@ -18772,6 +18881,44 @@ function StoryboardPresentationDialog({
     } catch {
       // Local storage can be unavailable in hardened shells; keep the in-memory rate.
     }
+  }
+
+  function updateDescriptionHeight(nextHeight: number, persist = false) {
+    const clamped = clampPresentationDescriptionHeight(nextHeight, dialogRef.current?.clientHeight);
+    setDescriptionHeight(clamped);
+    if (persist) persistPresentationDescriptionHeight(clamped);
+    return clamped;
+  }
+
+  function startDescriptionResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = descriptionHeight;
+    let latestHeight = startHeight;
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+    setIsResizingDescription(true);
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      latestHeight = updateDescriptionHeight(startHeight + (startY - moveEvent.clientY));
+    }
+
+    function finishResize() {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", finishResize);
+      window.removeEventListener("pointercancel", finishResize);
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+      setIsResizingDescription(false);
+      persistPresentationDescriptionHeight(latestHeight);
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", finishResize);
+    window.addEventListener("pointercancel", finishResize);
   }
 
   function isStageVideoAtEnd(video: HTMLVideoElement | null): boolean {
@@ -18935,17 +19082,22 @@ function StoryboardPresentationDialog({
     setIsAutoPlaying(true);
   }
 
-  function playCurrentShotWithNarration(frame: PresentationFrame) {
+  function playCurrentShotWithNarration(
+    frame: PresentationFrame,
+    options: { restartFromBeginning?: boolean } = {}
+  ) {
+    const restartFromBeginning = Boolean(options.restartFromBeginning);
     if (!speechVoiceId || !frame.speechText) {
       if (frame.asset?.kind === "video") {
-        startOrResumeStageVideo({ muted: false, resetToStart: false });
+        startOrResumeStageVideo({ muted: false, resetToStart: restartFromBeginning });
       }
       return;
     }
     const narrationRunId = ++narrationRunRef.current;
     const frameHasVideo = frame.asset?.kind === "video";
-    const startOffset = resolveCurrentShotSpeechOffset(frame);
-    const shouldResetVideo = frameHasVideo && isStageVideoAtEnd(stageVideoRef.current) && startOffset === 0;
+    const startOffset = restartFromBeginning ? 0 : resolveCurrentShotSpeechOffset(frame);
+    const shouldResetVideo =
+      frameHasVideo && (restartFromBeginning || (isStageVideoAtEnd(stageVideoRef.current) && startOffset === 0));
     userSeekedVideoRef.current = false;
 
     let loadingHoldTimer = 0;
@@ -18994,11 +19146,11 @@ function StoryboardPresentationDialog({
     if (!currentFrame) return;
     if (!currentFrame.speechText) {
       if (currentFrame.asset?.kind === "video") {
-        startOrResumeStageVideo({ muted: false, resetToStart: false });
+        startOrResumeStageVideo({ muted: false, resetToStart: true });
       }
       return;
     }
-    playCurrentShotWithNarration(currentFrame);
+    playCurrentShotWithNarration(currentFrame, { restartFromBeginning: true });
   }
 
   function handleStageVideoPlay(video: HTMLVideoElement) {
@@ -19289,6 +19441,21 @@ function StoryboardPresentationDialog({
     return () => window.removeEventListener("keydown", handlePresentationKeyDown);
   }, [frames.length, isAutoPlaying, isOpen, onClose, safeIndex, speechState]);
 
+  useEffect(() => {
+    if (!isOpen || !dialogRef.current) return undefined;
+    const dialogElement = dialogRef.current;
+    const syncClampedHeight = () => {
+      setDescriptionHeight((current) => {
+        const clamped = clampPresentationDescriptionHeight(current, dialogElement.clientHeight);
+        return clamped === current ? current : clamped;
+      });
+    };
+    syncClampedHeight();
+    const resizeObserver = new ResizeObserver(syncClampedHeight);
+    resizeObserver.observe(dialogElement);
+    return () => resizeObserver.disconnect();
+  }, [isOpen]);
+
   if (!isOpen || typeof document === "undefined") return null;
 
   return createPortal(
@@ -19299,7 +19466,8 @@ function StoryboardPresentationDialog({
       }}
     >
       <section
-        className="storyboard-presentation-dialog"
+        className={cn("storyboard-presentation-dialog", isResizingDescription && "is-resizing-description")}
+        style={{ "--presentation-description-height": `${descriptionHeight}px` } as React.CSSProperties}
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -19390,6 +19558,34 @@ function StoryboardPresentationDialog({
           ) : null}
         </div>
         <div className="storyboard-presentation-description">
+          <div
+            className={cn("storyboard-presentation-description-resize-handle", isResizingDescription && "dragging")}
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={t("presentation.description")}
+            title={locale === "en" ? "Drag up or down to resize (double-click to reset)" : "上下拖拽调整高度（双击恢复默认）"}
+            aria-valuemin={PRESENTATION_DESCRIPTION_MIN_HEIGHT}
+            aria-valuemax={PRESENTATION_DESCRIPTION_MAX_HEIGHT}
+            aria-valuenow={descriptionHeight}
+            tabIndex={0}
+            onPointerDown={startDescriptionResize}
+            onDoubleClick={() => updateDescriptionHeight(PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT, true)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                event.stopPropagation();
+                updateDescriptionHeight(descriptionHeight + 28, true);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                event.stopPropagation();
+                updateDescriptionHeight(descriptionHeight - 28, true);
+              } else if (event.key === "Home") {
+                event.preventDefault();
+                event.stopPropagation();
+                updateDescriptionHeight(PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT, true);
+              }
+            }}
+          />
           <div className="storyboard-presentation-description-head">
             <strong>{currentFrame ? t("presentation.description") : t("presentation.emptyDescriptionTitle")}</strong>
             {currentFrame ? (
@@ -23533,6 +23729,7 @@ function getAssetIcon(kind: AssetKind) {
 
 function WorkspaceTabs({ value, onChange }: { value: WorkspaceTab; onChange: (value: WorkspaceTab) => void }) {
   const { t } = useI18n();
+  const isMac = useMemo(() => isMacPlatform(), []);
 
   return (
     <Tabs
@@ -23543,12 +23740,28 @@ function WorkspaceTabs({ value, onChange }: { value: WorkspaceTab; onChange: (va
     >
       <Tabs.ListContainer className="workspace-tabs-container">
         <Tabs.List aria-label={t("workspace.tabsLabel")} className="workspace-tabs-list">
-          {tabItems.map((item) => (
-            <Tabs.Tab className={cn("workspace-tab-trigger", `onboarding-workspace-tab-${item.value}`)} id={item.value} key={item.value}>
-              {item.icon}
-              {t(item.labelKey)}
-            </Tabs.Tab>
-          ))}
+          {tabItems.map((item) => {
+            const label = t(item.labelKey);
+            const shortcutLabel = getWorkspaceTabShortcutLabel(item.value, isMac);
+            const ariaShortcut = getWorkspaceTabAriaKeyShortcut(item.value, isMac);
+            return (
+              <Tabs.Tab
+                className={cn("workspace-tab-trigger", `onboarding-workspace-tab-${item.value}`)}
+                id={item.value}
+                key={item.value}
+                aria-label={`${label} (${shortcutLabel})`}
+              >
+                <span className="workspace-tab-trigger-content" aria-keyshortcuts={ariaShortcut}>
+                  {item.icon}
+                  <span>{label}</span>
+                </span>
+                <span className="workspace-tab-tooltip" role="tooltip" aria-hidden="true">
+                  <span>{label}</span>
+                  <kbd className="workspace-tab-tooltip-kbd">{shortcutLabel}</kbd>
+                </span>
+              </Tabs.Tab>
+            );
+          })}
         </Tabs.List>
       </Tabs.ListContainer>
     </Tabs>

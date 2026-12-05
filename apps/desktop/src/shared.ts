@@ -1,3 +1,5 @@
+import { normalizeScriptHtmlMarkdown } from "./script-markdown";
+
 export type WorkspaceTab = "script" | "storyboard" | "assets";
 export type InterfaceLanguage = "zh-CN" | "zh-TW" | "en";
 export const imageRatioValues = ["16:9", "9:16", "3:4", "4:3"] as const;
@@ -1706,8 +1708,10 @@ export function getSpokenTextFromCell(cellValue: string) {
 }
 
 export function stripScriptHtmlToPlainText(html: string) {
-  return html
-    .replace(/<(?:br|\/p|\/h[1-6]|\/li|\/div)\b[^>]*>/giu, "\n")
+  const normalizedHtml = normalizeScriptHtmlMarkdown(html);
+  return normalizedHtml
+    .replace(/<(?:br|hr|\/p|\/h[1-6]|\/li|\/div|\/blockquote|\/pre)\b[^>]*\/?>/giu, "\n")
+    .replace(/<\/?(?:strong|b|em|i|s|del|u|code|a|span)\b[^>]*>/giu, "")
     .replace(/<[^>]+>/gu, " ")
     .replace(/&nbsp;/giu, " ")
     .replace(/&amp;/giu, "&")

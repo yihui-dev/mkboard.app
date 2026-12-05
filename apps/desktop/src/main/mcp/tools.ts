@@ -186,7 +186,7 @@ export const MKBOARD_MCP_TOOLS: McpToolDefinition[] = [
         templateId: { type: "string", description: "Template id from list_templates. Defaults to the built-in template." },
         imageRatio: { type: "string", enum: ["16:9", "9:16", "3:4", "4:3"], description: "Frame aspect ratio. Defaults to 16:9." },
         scriptHtml: { type: "string", description: "Initial script HTML." },
-        scriptText: { type: "string", description: "Initial script as plain text (blank lines separate paragraphs). Used when scriptHtml is omitted." },
+        scriptText: { type: "string", description: "Initial script as Markdown or plain text (headings, bold, blockquotes, lists, dividers, or blank-line paragraphs). Used when scriptHtml is omitted." },
         open: { type: "boolean", description: "Open the new project in the MkBoard window. Defaults to true." }
       },
       required: ["name"],
@@ -217,13 +217,13 @@ export const MKBOARD_MCP_TOOLS: McpToolDefinition[] = [
     name: "update_script",
     title: "Update MkBoard script",
     description:
-      "Replace the whole script document. Pass scriptHtml (paragraph HTML such as <h1>, <p>) or scriptText (plain text; blank lines separate paragraphs). Read the current script first and keep text the user did not ask to change.",
+      "Replace the whole script document. Pass scriptHtml (paragraph HTML such as <h1>, <p>) or scriptText (Markdown or plain text; headings, bold, blockquotes, lists, dividers, and paragraphs are rendered automatically). Read the current script first and keep text the user did not ask to change.",
     inputSchema: {
       type: "object",
       properties: {
         projectId: projectIdProperty,
         scriptHtml: { type: "string", description: "Full script HTML." },
-        scriptText: { type: "string", description: "Full script as plain text. Used when scriptHtml is omitted." }
+        scriptText: { type: "string", description: "Full script as Markdown or plain text. Used when scriptHtml is omitted." }
       },
       additionalProperties: false
     },

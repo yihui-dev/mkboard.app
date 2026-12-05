@@ -299,6 +299,12 @@ test("MCP tools read and edit the project through the shared operation executor"
 
     await handle("update_script", { scriptText: "第一段\n\n第二段 <A>" });
     assert.equal(store.scriptHtml, "<p>第一段</p><p>第二段 &lt;A&gt;</p>");
+    const markdownUpdate = await handle("update_script", {
+      scriptText: "# 主标题\n\n> **改版核心**：改用**利他思维**——很直接。\n\n---\n\n## 01 | 开场\n\n<A>**重点口播**</A>"
+    });
+    assert.equal(markdownUpdate.updated, true);
+    assert.match(store.scriptHtml, /^<h1>主标题<\/h1><blockquote><p><strong>改版核心<\/strong>：改用<strong>利他思维<\/strong>——很直接。<\/p><\/blockquote><hr><h2>01 \| 开场<\/h2><p>&lt;A&gt;<strong>重点口播<\/strong>&lt;\/A&gt;<\/p>$/);
+    assert.equal(markdownUpdate.scriptText, "主标题\n\n改版核心：改用利他思维——很直接。\n\n01 | 开场\n\n<A>重点口播</A>");
     assert.ok(changes.every(([id]) => id === projectId));
     assert.ok(changes.some(([, tool]) => tool === "import_shot_media"));
   } finally {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizeScriptHtmlMarkdown } from "../script-markdown";
 import { isStoryboardGenerationMethodColumn, isStoryboardVideoPromptColumn } from "../shared";
 import type {
   AgentEvent,
@@ -54,7 +55,7 @@ export function applyAgentResponseWrites(
   });
 
   try {
-    if (useLegacyScriptWrite && response.scriptHtml) store.updateScript(projectId, response.scriptHtml);
+    if (useLegacyScriptWrite && response.scriptHtml) store.updateScript(projectId, normalizeScriptHtmlMarkdown(response.scriptHtml));
     if (immediateOperations.length > 0) applyConfirmedAgentOperations(store, projectId, immediateOperations);
     if (response.rows) applyAgentRowUpdates(store, projectId, response.rows);
   } catch (error) {
@@ -431,7 +432,7 @@ export function applyConfirmedAgentOperations(store: AgentOperationStore, projec
 
 function applyAgentOperation(store: AgentOperationStore, projectId: string, operation: Exclude<AgentOperation, { type: "parse_storyboard" } | { type: "regenerate_media" }>): void {
   if (operation.type === "update_script" || operation.type === "sync_script_a_roll_tags") {
-    store.updateScript(projectId, operation.scriptHtml);
+    store.updateScript(projectId, normalizeScriptHtmlMarkdown(operation.scriptHtml));
     return;
   }
   if (operation.type === "update_shot_cells") {
