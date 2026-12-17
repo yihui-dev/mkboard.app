@@ -1,10 +1,48 @@
 {
-  "updatedAt": "2026-12-05",
+  "updatedAt": "2026-12-17",
   "currentVersions": {
-    "production": "0.3.4",
-    "dev": "0.3.4"
+    "production": "0.3.5",
+    "dev": "0.3.5"
   },
   "releases": [
+    {
+      "version": "0.3.5",
+      "date": "2026-12-17",
+      "title": {
+        "zh": "演示自动播放：配音和视频都播完才切下一镜",
+        "en": "Presentation Auto-Play Waits for Both Narration and Video"
+      },
+      "summary": {
+        "zh": "自动播放时，一个镜头的配音和视频都播完才会切到下一镜，谁先结束就等另一个；倍速同时作用于配音和视频，切镜后保持不变。",
+        "en": "Auto-play now moves to the next shot only after both the narration and the video have finished, and the playback speed applies to both and carries over between shots."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh": "更新亮点",
+            "en": "Highlights"
+          },
+          "items": [
+            {
+              "zh": "配音先念完时，视频会继续播到结尾再切镜，不再被提前切走",
+              "en": "When the narration ends first, the video now plays through to its end instead of being cut off"
+            },
+            {
+              "zh": "视频先播完时，画面停在最后一帧等配音念完；此时暂停再继续，视频不会从头重播",
+              "en": "When the video ends first, the last frame stays on screen until the narration finishes, and pausing then resuming no longer restarts the video"
+            },
+            {
+              "zh": "1.25x / 1.5x / 2x 倍速同时作用于配音和视频，配音生成期间切换倍速也会生效",
+              "en": "1.25x / 1.5x / 2x speed applies to narration and video together, including when you change it while the narration is still generating"
+            },
+            {
+              "zh": "只剩视频在播时暂停再继续，不会重念配音；视频损坏或丢失时会自动跳过，不会卡住",
+              "en": "Pausing while only the video is left no longer repeats the narration on resume, and a broken or missing video no longer blocks auto-play"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.3.4",
       "date": "2026-12-05",

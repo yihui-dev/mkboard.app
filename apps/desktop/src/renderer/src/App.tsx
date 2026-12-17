@@ -143,6 +143,7 @@ import {
   inferAgentMediaGenerationPlaceholder,
   type AgentMediaGenerationPlaceholder
 } from "../../agent-generation-intent";
+import { applyVideoPlaybackRate, isVideoAtEnd as isStageVideoAtEnd, playShotToCompletion, waitForVideoToEnd } from "./lib/presentation-playback";
 import { cn } from "./lib/utils";
 
 import {
@@ -1394,6 +1395,13 @@ function useElevenLabsSpeaker() {
     return Boolean(session && session.key === key && session.prepared[0]?.audioDataUrl);
   }
 
+  function hasCompletedSpeech(voiceId: string, text: string): boolean {
+    const segments = splitTextIntoSpeechSegments(text);
+    if (!segments.length || !voiceId) return false;
+    const session = sessionRef.current;
+    return Boolean(session && session.completed && session.key === buildSpeechSessionKey(voiceId, segments));
+  }
+
   function seekSpeech(voiceId: string, text: string, targetOffsetSeconds: number): boolean {
     const segments = splitTextIntoSpeechSegments(text);
     if (!segments.length || !voiceId) return false;
@@ -1547,6 +1555,8 @@ function useElevenLabsSpeaker() {
       audio.addEventListener("timeupdate", syncProgress);
 
       audioRef.current = audio;
+      // The rate may have changed while the metadata was loading.
+      audio.playbackRate = playbackRateRef.current;
       setSpeechState("playing");
       if (!notifiedStart) {
         notifiedStart = true;
@@ -1594,6 +1604,7 @@ function useElevenLabsSpeaker() {
     seekSpeech,
     getPausedSpeechOffset,
     hasPreparedSpeech,
+    hasCompletedSpeech,
     setSpeechPlaybackRate,
     clearSpeechError: () => setSpeechError(null)
   };
@@ -18857,10 +18868,14 @@ function StoryboardPresentationDialog({
     seekSpeech,
     getPausedSpeechOffset,
     hasPreparedSpeech,
+    hasCompletedSpeech,
     setSpeechPlaybackRate
   } = useElevenLabsSpeaker();
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(readStoredPresentationPlaybackRate);
+  // Playback callbacks can outlive the render that created them, so they read the rate from here.
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
   const [descriptionHeight, setDescriptionHeight] = useState(readStoredPresentationDescriptionHeight);
   const [isResizingDescription, setIsResizingDescription] = useState(false);
   const autoPlayRunRef = useRef(0);
@@ -18921,12 +18936,6 @@ function StoryboardPresentationDialog({
     window.addEventListener("pointercancel", finishResize);
   }
 
-  function isStageVideoAtEnd(video: HTMLVideoElement | null): boolean {
-    if (!video) return false;
-    if (video.ended) return true;
-    return Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.08;
-  }
-
   function startOrResumeStageVideo(options: { muted: boolean; resetToStart?: boolean }) {
     const video = stageVideoRef.current;
     if (!video) return;
@@ -18941,7 +18950,7 @@ function StoryboardPresentationDialog({
       }
     }
     video.muted = options.muted;
-    video.playbackRate = playbackRate;
+    applyVideoPlaybackRate(video, playbackRateRef.current);
     if (video.paused) {
       programmaticPlayPendingRef.current += 1;
       void video.play().catch(() => {
@@ -18966,41 +18975,14 @@ function StoryboardPresentationDialog({
     }
   }
 
-  function waitForStageVideoToEnd(): Promise<{ completed: boolean }> {
+  function waitForStageVideoToEnd(isCancelled: () => boolean): Promise<{ completed: boolean }> {
     const video = stageVideoRef.current;
     if (!video) {
       return new Promise((resolveDelay) => {
         window.setTimeout(() => resolveDelay({ completed: true }), PRESENTATION_AUTO_PLAY_FALLBACK_MS);
       });
     }
-    if (video.ended) return Promise.resolve({ completed: true });
-    return new Promise((resolvePlayback) => {
-      let settled = false;
-      const cleanup = () => {
-        video.removeEventListener("ended", onEnded);
-        video.removeEventListener("error", onError);
-        video.removeEventListener("pause", onPause);
-      };
-      const finish = (completed: boolean) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolvePlayback({ completed });
-      };
-      const onEnded = () => finish(true);
-      const onError = () => finish(true);
-      const onPause = () => {
-        if (video.ended || isStageVideoAtEnd(video)) {
-          finish(true);
-          return;
-        }
-        if (video.seeking) return;
-        finish(false);
-      };
-      video.addEventListener("ended", onEnded);
-      video.addEventListener("error", onError);
-      video.addEventListener("pause", onPause);
-    });
+    return waitForVideoToEnd(video, { isCancelled });
   }
 
   const isOpen = currentIndex !== null;
@@ -19042,6 +19024,13 @@ function StoryboardPresentationDialog({
       return Math.max(0, video.currentTime);
     }
     return 0;
+  }
+
+  // True while only the video is left to play: resuming must not read the narration again.
+  function isOnlyVideoLeft(frame: PresentationFrame): boolean {
+    const video = stageVideoRef.current;
+    if (!video || userSeekedVideoRef.current || isStageVideoAtEnd(video) || video.currentTime <= 0.05) return false;
+    return hasCompletedSpeech(speechVoiceId, frame.speechText);
   }
 
   function showPrevious() {
@@ -19094,6 +19083,10 @@ function StoryboardPresentationDialog({
       return;
     }
     const narrationRunId = ++narrationRunRef.current;
+    if (!restartFromBeginning && isOnlyVideoLeft(frame)) {
+      startOrResumeStageVideo({ muted: true });
+      return;
+    }
     const frameHasVideo = frame.asset?.kind === "video";
     const startOffset = restartFromBeginning ? 0 : resolveCurrentShotSpeechOffset(frame);
     const shouldResetVideo =
@@ -19158,7 +19151,7 @@ function StoryboardPresentationDialog({
       programmaticPlayPendingRef.current -= 1;
       return;
     }
-    video.playbackRate = playbackRate;
+    applyVideoPlaybackRate(video, playbackRateRef.current);
     const recovery = scrubAutoPlayRecoveryRef.current;
     scrubAutoPlayRecoveryRef.current = null;
     if (recovery?.wasAutoPlaying && recovery.seeked && Date.now() - recovery.pausedAt < 4000) {
@@ -19205,6 +19198,11 @@ function StoryboardPresentationDialog({
     }
     if (!currentFrame || !speechVoiceId || !currentFrame.speechText) return;
     const seekedLive = seekSpeech(speechVoiceId, currentFrame.speechText, video.currentTime);
+    if (seekedLive && isAutoPlaying && video.paused && !isStageVideoAtEnd(video)) {
+      // Scrubbing back after the video had already ended leaves it paused while the narration goes on.
+      startOrResumeStageVideo({ muted: true });
+      return;
+    }
     if (!seekedLive && !video.paused && speechState === "idle" && !isAutoPlaying && !isStageVideoAtEnd(video)) {
       video.muted = true;
       playCurrentShotWithNarration(currentFrame);
@@ -19247,7 +19245,7 @@ function StoryboardPresentationDialog({
   useEffect(() => {
     setSpeechPlaybackRate(playbackRate);
     const video = stageVideoRef.current;
-    if (video) video.playbackRate = playbackRate;
+    if (video) applyVideoPlaybackRate(video, playbackRate);
   }, [playbackRate, safeIndex, isOpen]);
 
   useEffect(() => {
@@ -19269,59 +19267,74 @@ function StoryboardPresentationDialog({
         }
       }
       const frameHasVideo = frame.asset?.kind === "video";
+      const isCancelled = () => cancelled || autoPlayRunRef.current !== runId;
+      const steps: Array<() => Promise<{ completed: boolean }>> = [];
       if (frame.speechText && speechVoiceId) {
-        const startOffset = resumeCurrentShot ? resolveCurrentShotSpeechOffset(frame) : 0;
-        const resetVideo = !resumeCurrentShot || (isStageVideoAtEnd(stageVideoRef.current) && startOffset === 0);
-        userSeekedVideoRef.current = false;
-        let loadingHoldTimer = 0;
-        if (frameHasVideo && !hasPreparedSpeech(speechVoiceId, frame.speechText)) {
-          loadingHoldTimer = window.setTimeout(() => {
-            loadingHoldTimer = 0;
-            if (!cancelled && autoPlayRunRef.current === runId) {
-              pauseStageVideo({ keepMuted: true });
-            }
-          }, 120);
+        if (resumeCurrentShot && frameHasVideo && isOnlyVideoLeft(frame)) {
+          startOrResumeStageVideo({ muted: true });
+        } else {
+          steps.push(() => playNarration(frame, frameHasVideo, isCancelled));
         }
-        const result = await speak(speechVoiceId, frame.speechText, {
-          startOffsetSeconds: startOffset,
-          onPlaybackStart: () => {
-            if (loadingHoldTimer) {
-              window.clearTimeout(loadingHoldTimer);
-              loadingHoldTimer = 0;
-            }
-            if (!cancelled && autoPlayRunRef.current === runId && frameHasVideo) {
-              startOrResumeStageVideo({ muted: true, resetToStart: resetVideo });
-            }
-          }
-        });
-        if (loadingHoldTimer) {
-          window.clearTimeout(loadingHoldTimer);
-          loadingHoldTimer = 0;
-        }
-        if (cancelled || autoPlayRunRef.current !== runId) return;
-        if (!result.completed) {
-          setIsAutoPlaying(false);
-          return;
+        if (frameHasVideo) {
+          steps.push(() => {
+            const video = stageVideoRef.current;
+            if (video?.paused && !isStageVideoAtEnd(video)) startOrResumeStageVideo({ muted: true });
+            return waitForStageVideoToEnd(isCancelled);
+          });
         }
       } else if (frameHasVideo) {
         startOrResumeStageVideo({ muted: false, resetToStart: !resumeCurrentShot });
-        const videoResult = await waitForStageVideoToEnd();
-        if (cancelled || autoPlayRunRef.current !== runId) return;
-        if (!videoResult.completed) {
-          setIsAutoPlaying(false);
-          return;
-        }
+        steps.push(() => waitForStageVideoToEnd(isCancelled));
       } else {
-        await new Promise((resolveDelay) => {
-          fallbackTimer = window.setTimeout(resolveDelay, PRESENTATION_AUTO_PLAY_FALLBACK_MS / playbackRate);
-        });
-        if (cancelled || autoPlayRunRef.current !== runId) return;
+        steps.push(
+          () =>
+            new Promise((resolveDelay) => {
+              fallbackTimer = window.setTimeout(
+                () => resolveDelay({ completed: true }),
+                PRESENTATION_AUTO_PLAY_FALLBACK_MS / playbackRate
+              );
+            })
+        );
       }
-      if (safeIndex + 1 < frames.length) {
+      const outcome = await playShotToCompletion({ steps, isCancelled });
+      if (outcome === "cancelled") return;
+      if (outcome === "advance" && safeIndex + 1 < frames.length) {
         onIndexChange(safeIndex + 1);
       } else {
         setIsAutoPlaying(false);
       }
+    }
+
+    async function playNarration(frame: PresentationFrame, frameHasVideo: boolean, isCancelled: () => boolean) {
+      const startOffset = resumeCurrentShot ? resolveCurrentShotSpeechOffset(frame) : 0;
+      const videoAlreadyEnded = isStageVideoAtEnd(stageVideoRef.current);
+      const resetVideo = !resumeCurrentShot || (videoAlreadyEnded && startOffset === 0);
+      const holdLastFrame = videoAlreadyEnded && !resetVideo;
+      userSeekedVideoRef.current = false;
+      let loadingHoldTimer = 0;
+      if (frameHasVideo && !hasPreparedSpeech(speechVoiceId, frame.speechText)) {
+        loadingHoldTimer = window.setTimeout(() => {
+          loadingHoldTimer = 0;
+          if (!isCancelled()) pauseStageVideo({ keepMuted: true });
+        }, 120);
+      }
+      const result = await speak(speechVoiceId, frame.speechText, {
+        startOffsetSeconds: startOffset,
+        onPlaybackStart: () => {
+          if (loadingHoldTimer) {
+            window.clearTimeout(loadingHoldTimer);
+            loadingHoldTimer = 0;
+          }
+          if (!isCancelled() && frameHasVideo && !holdLastFrame) {
+            startOrResumeStageVideo({ muted: true, resetToStart: resetVideo });
+          }
+        }
+      });
+      if (loadingHoldTimer) {
+        window.clearTimeout(loadingHoldTimer);
+        loadingHoldTimer = 0;
+      }
+      return result;
     }
 
     void playCurrentFrame();

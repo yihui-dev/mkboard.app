@@ -1,7 +1,7 @@
 {
   "name": "@mkboard/desktop",
   "private": true,
-  "version": "0.3.4",
+  "version": "0.3.5",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -21,8 +21,9 @@
     "rebuild:native:win": "electron-builder install-app-deps --platform=win32 --arch=x64",
     "typecheck": "pnpm run prepare:runtime-defaults && tsc --noEmit",
     "lint": "pnpm run typecheck",
-    "test": "pnpm run typecheck && pnpm run test:desktop-updater && pnpm run test:elevenlabs-speech && pnpm run test:script-markdown-shortcuts && pnpm run test:cloud-sync && pnpm run test:oss-byok-companion",
+    "test": "pnpm run typecheck && pnpm run test:desktop-updater && pnpm run test:elevenlabs-speech && pnpm run test:script-markdown-shortcuts && pnpm run test:presentation-playback && pnpm run test:cloud-sync && pnpm run test:oss-byok-companion",
     "test:script-markdown-shortcuts": "node --experimental-strip-types --import ./scripts/register-ts-extension-loader.mjs --test scripts/script-markdown-and-shortcuts.test.mjs",
+    "test:presentation-playback": "node --experimental-strip-types --import ./scripts/register-ts-extension-loader.mjs --test scripts/presentation-playback.test.mjs",
     "test:cloud-sync": "node --experimental-strip-types --import ./scripts/register-ts-extension-loader.mjs --test scripts/cloud-sync-smoke-test.mjs",
     "test:agent-operations": "node --experimental-strip-types --import ./scripts/register-ts-extension-loader.mjs --test scripts/agent-operations-smoke-test.mjs",
     "test:dreamina-agent": "node --experimental-strip-types --import ./scripts/register-ts-extension-loader.mjs --test scripts/dreamina-agent-smoke-test.mjs",
