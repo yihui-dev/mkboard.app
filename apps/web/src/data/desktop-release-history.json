@@ -1,10 +1,48 @@
 {
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-28",
   "currentVersions": {
-    "production": "0.3.5",
-    "dev": "0.3.5"
+    "production": "0.3.6",
+    "dev": "0.3.6"
   },
   "releases": [
+    {
+      "version": "0.3.6",
+      "date": "2026-12-28",
+      "title": {
+        "zh": "支持多窗口并行看脚本与逐字稿朗读倍速",
+        "en": "Multi-Window Project Workspaces & Script Read-Aloud Playback Speed"
+      },
+      "summary": {
+        "zh": "桌面端升级为多窗口并行架构，支持同时打开多个项目脚本并排对照、跨窗口改动实时同步；逐字稿朗读新增 0.75x–2x 五档倍速切换与实际朗读时长自动换算。",
+        "en": "Upgraded MkBoard Desktop to a multi-window workspace architecture so multiple project scripts can stay open side by side with live cross-window sync, and added 0.75x–2x playback speed control to Script read-aloud with automatic duration scaling."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh": "更新亮点",
+            "en": "Highlights"
+          },
+          "items": [
+            {
+              "zh": "支持多窗口同时打开多个项目：可通过项目卡片右上角「在新窗口打开」按钮、··· 菜单、⌘/Ctrl+点击或中键直接在新窗口打开任意脚本",
+              "en": "Open multiple projects simultaneously via the project card quick action, ··· menu, or ⌘/Ctrl+Click and middle-click"
+            },
+            {
+              "zh": "项目工作区左上角返回箭头旁新增「新窗口」按钮，全局支持 ⌘N / ⌘⇧N（Windows/Linux 为 Ctrl+Shift+N）、菜单栏「文件 -> 新建窗口」与 Dock 右键新开窗口",
+              "en": "Added a New Window button inside the active project header alongside ⌘N / ⌘⇧N (Ctrl+Shift+N on Windows/Linux), native File menu, and macOS Dock menu support"
+            },
+            {
+              "zh": "多窗口独立显示「项目名称 — MkBoard」标题并自动错位排布，任一窗口或 MCP 修改脚本与分镜时其余窗口实时同步刷新",
+              "en": "Independent window titles (<Project Name> — MkBoard), cascaded window placement, and live cross-window synchronization across edits and MCP tool runs"
+            },
+            {
+              "zh": "脚本页底部朗读悬浮栏新增 0.75x / 1x / 1.25x / 1.5x / 2x 五档倍速选择，播放中途秒切生效、保持音高不变调，并联动换算「实际朗读」时长与记忆上次倍速偏好",
+              "en": "Added 0.75x / 1x / 1.25x / 1.5x / 2x pitch-preserving playback speed selector to the Script read-aloud bar with live mid-playback switching, scaled read duration display, and saved preference"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.3.5",
       "date": "2026-12-17",
