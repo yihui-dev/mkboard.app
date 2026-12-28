@@ -375,17 +375,29 @@ body {
 }
 
 .project-card-tutorial-lock,
-.project-card-actions-trigger {
+.project-card-actions-trigger,
+.project-card-newwin-trigger {
   top: 10px !important;
   right: 10px !important;
   width: 30px !important;
   height: 30px !important;
+  min-width: 30px !important;
   border-radius: 999px !important;
   background: rgba(255, 255, 255, 0.92) !important;
   border: 1px solid rgba(15, 23, 42, 0.1) !important;
   color: #0f172a !important;
   backdrop-filter: blur(8px);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1) !important;
+}
+
+.project-card-newwin-trigger {
+  right: 46px !important;
+}
+
+:root[data-theme="dark"] .project-card-newwin-trigger {
+  background: rgba(24, 24, 27, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f4f4f5 !important;
 }
 
 .project-card-meta {

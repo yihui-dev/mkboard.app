@@ -120,6 +120,14 @@ export async function ensureWebMkboardBridge(): Promise<void> {
           window.open(url, "_blank", "noopener,noreferrer");
         };
       }
+      if (prop === "openNewWindow") {
+        return async (input?: { projectId?: string; tab?: string }) => {
+          const targetPath = input?.projectId
+            ? `/projects/${encodeURIComponent(input.projectId)}/${encodeURIComponent(input.tab || "script")}`
+            : "/projects";
+          window.open(targetPath, "_blank", "noopener");
+        };
+      }
       if (prop === "reportActiveView") {
         return (view: unknown) => {
           void callRpc("reportActiveView", view).catch(() => undefined);

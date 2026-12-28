@@ -1257,8 +1257,13 @@ export type McpActiveViewReport = {
 
 export type ProjectChangedExternallyEvent = {
   projectId: string;
-  source: "mcp";
+  source: "mcp" | "window";
   tool: string;
+};
+
+export type OpenNewWindowInput = {
+  projectId?: string;
+  tab?: WorkspaceTab;
 };
 
 export type McpOpenProjectRequest = {
@@ -1328,6 +1333,7 @@ export type MkboardApi = {
   scanLocalCliAgents(): Promise<LocalCliAgent[]>;
   testHyperframesDoctor(): Promise<LocalCliAgent>;
   openExternal(url: string): Promise<void>;
+  openNewWindow(input?: OpenNewWindowInput): Promise<void>;
   openHyperframesStudio(input: HyperframesStudioOpenInput): Promise<{ studioUrl: string }>;
   getByokSettings(): Promise<ByokSettingsSnapshot>;
   saveByokProvider(input: ByokSaveInput): Promise<ByokSettingsSnapshot>;

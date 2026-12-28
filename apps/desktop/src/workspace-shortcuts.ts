@@ -69,3 +69,19 @@ export function resolveWorkspaceTabShortcut(
 
   return null;
 }
+
+export function getNewWindowShortcutLabel(isMac: boolean): string {
+  return isMac ? "⌘N" : "Ctrl+Shift+N";
+}
+
+export function isNewWindowShortcut(event: WorkspaceShortcutKeyEvent, isMac: boolean): boolean {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) {
+    return false;
+  }
+  const isKeyN = event.code === "KeyN" || event.key.toLowerCase() === "n";
+  if (!isKeyN) return false;
+  if (isMac) {
+    return event.metaKey && !event.ctrlKey;
+  }
+  return event.ctrlKey && !event.metaKey && event.shiftKey;
+}

@@ -32,7 +32,8 @@ export type DesktopMcpBridgeDeps = {
   generation: McpGenerationService;
   registerClients: boolean;
   getWindow(): BrowserWindow | null;
-  ensureWindow(): BrowserWindow;
+  getWindows?(): BrowserWindow[];
+  ensureWindow(projectId?: string): BrowserWindow;
   log(message: string, detail?: unknown): void;
 };
 
@@ -68,12 +69,16 @@ export async function startDesktopMcpBridge(deps: DesktopMcpBridgeDeps): Promise
   let lastError: string | undefined;
 
   const notifyProjectChanged = (projectId: string, tool: string) => {
-    const window = deps.getWindow();
-    if (window && !window.isDestroyed()) window.webContents.send("mkboard:project-changed-externally", { projectId, source: "mcp", tool });
+    const windows = deps.getWindows ? deps.getWindows() : [deps.getWindow()].filter((win): win is BrowserWindow => Boolean(win));
+    for (const window of windows) {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+        window.webContents.send("mkboard:project-changed-externally", { projectId, source: "mcp", tool });
+      }
+    }
   };
 
   const openProject = async (projectId: string, tab: WorkspaceTab) => {
-    const window = deps.ensureWindow();
+    const window = deps.ensureWindow(projectId);
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();

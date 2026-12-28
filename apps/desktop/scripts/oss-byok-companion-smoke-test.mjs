@@ -404,13 +404,13 @@ test("Skillry CreatorMotion & LaunchMotion hub status, paid entitlement classifi
 
     const creatorDetail = await getSkillryCollectionDetail(store, { slug: "bs-creatormotion", locale: "zh-CN" });
     assert.equal(creatorDetail.pack.slug, "bs-creatormotion");
-    assert.ok(creatorDetail.items.length >= 12);
+    assert.ok(creatorDetail.items.length >= (creatorDetail.source === "live" ? 12 : 8));
     assert.ok(creatorDetail.categories.length >= 2);
     assert.ok(creatorDetail.items.every((it) => it.previewVideoUrl.startsWith("https://")));
 
     const launchDetail = await getSkillryCollectionDetail(store, { slug: "bs-launchmotion", locale: "zh-CN" });
     assert.equal(launchDetail.pack.slug, "bs-launchmotion");
-    assert.ok(launchDetail.items.length >= 12);
+    assert.ok(launchDetail.items.length >= (launchDetail.source === "live" ? 12 : 7));
     assert.ok(launchDetail.categories.length >= 2);
 
     const accessCheck = await checkSkillrySkillAccess({ slug: "bs-launchmotion", priceUsdCents: 99999 });

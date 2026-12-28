@@ -13,9 +13,11 @@ import {
   normalizeScriptHtmlMarkdown
 } from "../../script-markdown";
 import {
+  getNewWindowShortcutLabel,
   getWorkspaceTabAriaKeyShortcut,
   getWorkspaceTabShortcutLabel,
   isMacPlatform,
+  isNewWindowShortcut,
   resolveWorkspaceTabShortcut
 } from "../../workspace-shortcuts";
 import { Joyride, type Placement, type Step, type TooltipRenderProps } from "react-joyride";
@@ -1340,7 +1342,10 @@ function useElevenLabsSpeaker() {
 
   function setSpeechPlaybackRate(rate: number) {
     playbackRateRef.current = rate;
-    if (audioRef.current) audioRef.current.playbackRate = rate;
+    if (audioRef.current) {
+      audioRef.current.preservesPitch = true;
+      audioRef.current.playbackRate = rate;
+    }
   }
 
   function computeSessionOffset(session: ResumableSpeechSession, activeAudio: HTMLAudioElement | null): number {
@@ -1523,6 +1528,7 @@ function useElevenLabsSpeaker() {
       }
 
       const audio: ForcedEndAudioElement = new Audio(preparedSeg.audioDataUrl);
+      audio.preservesPitch = true;
       audio.playbackRate = playbackRateRef.current;
       const measuredDuration = await waitForAudioMetadata(audio);
       if (runIdRef.current !== runId) return { completed: false, durationSeconds: session.pausedOffsetSeconds };
@@ -1556,6 +1562,7 @@ function useElevenLabsSpeaker() {
 
       audioRef.current = audio;
       // The rate may have changed while the metadata was loading.
+      audio.preservesPitch = true;
       audio.playbackRate = playbackRateRef.current;
       setSpeechState("playing");
       if (!notifiedStart) {
@@ -1611,6 +1618,8 @@ function useElevenLabsSpeaker() {
 }
 
 const presentationPlaybackRates = [1, 1.25, 1.5, 2] as const;
+const scriptSpeechPlaybackRates = [0.75, 1, 1.25, 1.5, 2] as const;
+const SCRIPT_SPEECH_PLAYBACK_RATE_STORAGE_KEY = "mkboard.scriptSpeechPlaybackRate";
 const PRESENTATION_PLAYBACK_RATE_STORAGE_KEY = "mkboard.presentationPlaybackRate";
 const PRESENTATION_DESCRIPTION_HEIGHT_STORAGE_KEY = "mkboard.presentationDescriptionHeight";
 const PRESENTATION_DESCRIPTION_DEFAULT_HEIGHT = 104;
@@ -1657,6 +1666,16 @@ function readStoredPresentationPlaybackRate(): number {
   try {
     const rate = Number(window.localStorage.getItem(PRESENTATION_PLAYBACK_RATE_STORAGE_KEY));
     return presentationPlaybackRates.includes(rate as (typeof presentationPlaybackRates)[number]) ? rate : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function readStoredScriptSpeechPlaybackRate(): number {
+  if (typeof window === "undefined") return 1;
+  try {
+    const rate = Number(window.localStorage.getItem(SCRIPT_SPEECH_PLAYBACK_RATE_STORAGE_KEY));
+    return scriptSpeechPlaybackRates.includes(rate as (typeof scriptSpeechPlaybackRates)[number]) ? rate : 1;
   } catch {
     return 1;
   }
@@ -1756,7 +1775,20 @@ function localizeLocalCliConnectionLabel(agent: LocalCliAgent, connectionState: 
   return localizeConnectionLabel(connectionState, t, { selected, selectionScoped: true });
 }
 
-function parseAppRoute(pathname: string): AppRouteState {
+function parseAppRoute(pathname: string, search?: string): AppRouteState {
+  const queryText = search ?? (typeof window !== "undefined" ? window.location.search : "");
+  if (queryText) {
+    const params = new URLSearchParams(queryText);
+    const queryProjectId = params.get("projectId")?.trim();
+    if (queryProjectId) {
+      return {
+        screen: "workspace",
+        projectId: queryProjectId,
+        tab: parseWorkspaceTab(params.get("tab") ?? undefined)
+      };
+    }
+  }
+
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   if (normalizedPath === "/" || normalizedPath === "/projects") return DEFAULT_ROUTE_STATE;
   if (normalizedPath === "/trash") return { screen: "trash", projectId: "", tab: "script" };
@@ -2262,7 +2294,7 @@ function buildCliTestResult(agent: LocalCliAgent, t: Translator): CliTestResult 
 }
 
 export default function App({ initialPath = "/" }: { initialPath?: string }) {
-  const initialRoute = parseAppRoute(initialPath);
+  const initialRoute = parseAppRoute(initialPath, typeof window !== "undefined" ? window.location.search : "");
   const [screen, setScreen] = useState<Screen>(initialRoute.screen);
   const [tab, setTab] = useState<WorkspaceTab>(initialRoute.tab);
   const [projectId, setProjectId] = useState(initialRoute.projectId);
@@ -2618,8 +2650,30 @@ export default function App({ initialPath = "/" }: { initialPath?: string }) {
   }, [defaultTemplateId]);
 
   useEffect(() => {
+    const activeProjectTitle = (projectDetail?.project.name || projectName || "").trim();
+    if ((screen === "workspace" || screen === "assets") && activeProjectTitle) {
+      document.title = `${activeProjectTitle} — MkBoard`;
+    } else {
+      document.title = "MkBoard";
+    }
+  }, [projectDetail?.project.name, projectName, screen]);
+
+  useEffect(() => {
+    // Fallback shortcut in Web Companion (Electron handles Cmd+N / Cmd+Shift+N / Ctrl+Shift+N natively).
+    if (typeof navigator !== "undefined" && /Electron/i.test(navigator.userAgent)) return undefined;
+    const mac = isMacPlatform();
+    function handleWebNewWindowShortcut(event: KeyboardEvent) {
+      if (!isNewWindowShortcut(event, mac)) return;
+      event.preventDefault();
+      void window.mkboard?.openNewWindow?.();
+    }
+    window.addEventListener("keydown", handleWebNewWindowShortcut);
+    return () => window.removeEventListener("keydown", handleWebNewWindowShortcut);
+  }, []);
+
+  useEffect(() => {
     async function syncRouteFromLocation() {
-      const nextRoute = parseAppRoute(window.location.pathname);
+      const nextRoute = parseAppRoute(window.location.pathname, window.location.search);
       setScreen(nextRoute.screen);
       setProjectId(nextRoute.projectId);
       setTab(nextRoute.tab);
@@ -3138,10 +3192,20 @@ export default function App({ initialPath = "/" }: { initialPath?: string }) {
       setOnboardingState(await getOnboardingStateIfAvailable());
       const loadedProjects = await window.mkboard.listProjects();
       setProjects(loadedProjects);
-      setArchivedProjects(await window.mkboard.listArchivedProjects());
+      const loadedArchivedProjects = await window.mkboard.listArchivedProjects();
+      setArchivedProjects(loadedArchivedProjects);
       await refreshProjectQuotaUsage();
-      const route = parseAppRoute(window.location.pathname);
+      const route = parseAppRoute(window.location.pathname, window.location.search);
       if (route.screen === "workspace") {
+        const matched =
+          loadedProjects.find((p) => p.id === route.projectId) ??
+          loadedArchivedProjects.find((p) => p.id === route.projectId);
+        currentProjectIdRef.current = route.projectId;
+        currentScreenRef.current = "workspace";
+        setProjectId(route.projectId);
+        if (matched?.name) setProjectName(matched.name);
+        setTab(route.tab);
+        setScreen("workspace");
         await loadProject(route.projectId);
       } else if (route.screen === "assets") {
         const nextProjectId = route.projectId || loadedProjects[0]?.id;
@@ -3831,6 +3895,14 @@ export default function App({ initialPath = "/" }: { initialPath?: string }) {
     await loadProject(nextProjectId);
     setProjectName(nextProjectName);
     applyRoute({ screen: "workspace", projectId: nextProjectId, tab: nextTab });
+  }
+
+  function openProjectInNewWindow(nextProject: Pick<ProjectSummary, "id">, nextTab: WorkspaceTab = "script") {
+    void window.mkboard?.openNewWindow?.({ projectId: nextProject.id, tab: nextTab });
+  }
+
+  function openBlankNewWindow() {
+    void window.mkboard?.openNewWindow?.();
   }
 
   async function openAssets(nextProjectId?: string) {
@@ -6089,6 +6161,8 @@ export default function App({ initialPath = "/" }: { initialPath?: string }) {
             onEditProject={openProjectEditor}
             onUploadProjectCover={(nextProject) => void quickUploadProjectCover(nextProject)}
             onOpenProject={(nextProject) => void openProject(nextProject.id, nextProject.name)}
+            onOpenProjectInNewWindow={(nextProject) => openProjectInNewWindow(nextProject)}
+            onOpenNewWindow={openBlankNewWindow}
             onOpenTemplates={openTemplates}
             onOpenTrash={() => void openTrash()}
             onArchiveProject={(nextProject) => void archiveProject(nextProject)}
@@ -6277,6 +6351,7 @@ export default function App({ initialPath = "/" }: { initialPath?: string }) {
             onImportAssetPaths={(filePaths) => void importAssetPaths(filePaths)}
             onRenameAsset={(assetId, fileName) => void renameProjectAsset(assetId, fileName)}
             onBackToProjects={() => void openProjects()}
+            onOpenNewWindow={openBlankNewWindow}
             onOpenSettings={openAccountAuth}
             suppressStoryboardEmptyGenerateAction={suppressStoryboardEmptyGenerateAction}
             presentationRequestId={onboardingPresentationRequestId}
@@ -6472,6 +6547,8 @@ function ProjectsScreen({
   onEditProject,
   onUploadProjectCover,
   onOpenProject,
+  onOpenProjectInNewWindow,
+  onOpenNewWindow,
   onOpenTemplates,
   onOpenTrash,
   onTrashProject,
@@ -6488,6 +6565,8 @@ function ProjectsScreen({
   onEditProject: (project: ProjectSummary) => void;
   onUploadProjectCover: (project: ProjectSummary) => void;
   onOpenProject: (project: ProjectSummary) => void;
+  onOpenProjectInNewWindow: (project: ProjectSummary) => void;
+  onOpenNewWindow: () => void;
   onOpenTemplates: () => void;
   onOpenTrash: () => void;
   onTrashProject: (project: ProjectSummary) => void;
@@ -6549,6 +6628,14 @@ function ProjectsScreen({
               onChange={(event) => setProjectSearchQuery(event.target.value)}
             />
           </label>
+          <Button
+            className="topbar-action-button"
+            variant="ghost"
+            onPress={onOpenNewWindow}
+          >
+            <ExternalLink aria-hidden="true" />
+            {t("project.newWindow")}
+          </Button>
           <Button className="topbar-action-button" variant="ghost" onPress={onOpenTemplates}>
             <Grid2X2 aria-hidden="true" />
             {t("common.template")}
@@ -6629,6 +6716,7 @@ function ProjectsScreen({
                 onEditProject={onEditProject}
                 onUploadProjectCover={onUploadProjectCover}
                 onOpenProject={onOpenProject}
+                onOpenProjectInNewWindow={onOpenProjectInNewWindow}
                 onTrashProject={onTrashProject}
                 onUnarchiveProject={onUnarchiveProject}
               />
@@ -6682,6 +6770,7 @@ function ProjectsScreen({
                       onEditProject={onEditProject}
                       onUploadProjectCover={onUploadProjectCover}
                       onOpenProject={onOpenProject}
+                      onOpenProjectInNewWindow={onOpenProjectInNewWindow}
                       onTrashProject={onTrashProject}
                       onUnarchiveProject={onUnarchiveProject}
                     />
@@ -7835,6 +7924,7 @@ function ProjectCard({
   onEditProject,
   onUploadProjectCover,
   onOpenProject,
+  onOpenProjectInNewWindow,
   onTrashProject,
   onUnarchiveProject
 }: {
@@ -7844,6 +7934,7 @@ function ProjectCard({
   onEditProject: (project: ProjectSummary) => void;
   onUploadProjectCover: (project: ProjectSummary) => void;
   onOpenProject: (project: ProjectSummary) => void;
+  onOpenProjectInNewWindow: (project: ProjectSummary) => void;
   onTrashProject: (project: ProjectSummary) => void;
   onUnarchiveProject: (project: ProjectSummary) => void;
 }) {
@@ -7908,9 +7999,28 @@ function ProjectCard({
       className={cn("project-card folder-card", tutorialProject && "tutorial-project-card", hasVisualCover && "has-media-cover")}
       onPointerEnter={() => setIsHovered(true)}
       onPointerLeave={() => setIsHovered(false)}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest(".project-card-actions-trigger, .project-card-newwin-trigger, .project-card-actions-popover")) {
+          return;
+        }
+        event.preventDefault();
+        onOpenProjectInNewWindow(project);
+      }}
     >
       {tutorialProject ? <span className="project-tutorial-badge">{t("project.tutorialBadge")}</span> : null}
-      <Button className="project-card-open" variant="ghost" onPress={() => onOpenProject(project)}>
+      <Button
+        className="project-card-open"
+        variant="ghost"
+        onPress={(event) => {
+          if (event.metaKey || event.ctrlKey) {
+            onOpenProjectInNewWindow(project);
+            return;
+          }
+          onOpenProject(project);
+        }}
+      >
         <div className={cn("folder-preview", hasVisualCover ? "folder-preview-media" : "folder-preview-slate")}>
           {coverPreview?.kind === "custom-cover" && !coverImageFailed ? (
             renderCustomCoverMedia(coverPreview.url, coverPreview.ratio, "card", () => setCoverImageFailed(true))
@@ -7985,6 +8095,18 @@ function ProjectCard({
           </span>
         </div>
       </Button>
+      <button
+        type="button"
+        aria-label={t("project.openInNewWindow")}
+        title={t("project.openInNewWindow")}
+        className="project-card-newwin-trigger"
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenProjectInNewWindow(project);
+        }}
+      >
+        <ExternalLink aria-hidden="true" />
+      </button>
       {tutorialProject ? (
         <span className="project-card-tutorial-lock" aria-label={t("project.tutorialLocked")}>
           <Lock aria-hidden="true" />
@@ -8003,6 +8125,17 @@ function ProjectCard({
         <Popover.Content className="project-card-actions-popover" isNonModal offset={8} placement="bottom end">
           <Popover.Dialog>
             <div className="project-card-actions-menu" aria-label={t("project.actionsLabel", { name: project.name })}>
+              <Button
+                className="project-card-actions-menu-item"
+                variant="ghost"
+                onPress={() => {
+                  setActionsOpen(false);
+                  onOpenProjectInNewWindow(project);
+                }}
+              >
+                <ExternalLink aria-hidden="true" />
+                <span>{t("project.openInNewWindow")}</span>
+              </Button>
               <Button className="project-card-actions-menu-item" variant="ghost" onPress={openProjectForEditing}>
                 <Pencil aria-hidden="true" />
                 <span>{t("project.editProject")}</span>
@@ -8042,6 +8175,7 @@ function ProjectListRow({
   onEditProject,
   onUploadProjectCover,
   onOpenProject,
+  onOpenProjectInNewWindow,
   onTrashProject,
   onUnarchiveProject
 }: {
@@ -8051,6 +8185,7 @@ function ProjectListRow({
   onEditProject: (project: ProjectSummary) => void;
   onUploadProjectCover: (project: ProjectSummary) => void;
   onOpenProject: (project: ProjectSummary) => void;
+  onOpenProjectInNewWindow: (project: ProjectSummary) => void;
   onTrashProject: (project: ProjectSummary) => void;
   onUnarchiveProject: (project: ProjectSummary) => void;
 }) {
@@ -8116,8 +8251,27 @@ function ProjectListRow({
       role="row"
       onPointerEnter={() => setIsHovered(true)}
       onPointerLeave={() => setIsHovered(false)}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest(".project-list-actions-cell, .project-card-actions-popover")) {
+          return;
+        }
+        event.preventDefault();
+        onOpenProjectInNewWindow(project);
+      }}
     >
-      <Button className="project-list-row-main" variant="ghost" onPress={() => onOpenProject(project)}>
+      <Button
+        className="project-list-row-main"
+        variant="ghost"
+        onPress={(event) => {
+          if (event.metaKey || event.ctrlKey) {
+            onOpenProjectInNewWindow(project);
+            return;
+          }
+          onOpenProject(project);
+        }}
+      >
         <span className="project-list-name-cell" role="cell">
           <span className={cn("project-list-thumb", hasVisualCover ? "has-media" : "is-slate")}>
             {coverPreview?.kind === "custom-cover" && !coverImageFailed ? (
@@ -8210,6 +8364,18 @@ function ProjectListRow({
       </Button>
 
       <div className="project-list-actions-cell project-list-col-actions" role="cell">
+        <button
+          type="button"
+          aria-label={t("project.openInNewWindow")}
+          title={t("project.openInNewWindow")}
+          className="project-list-newwin-trigger"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenProjectInNewWindow(project);
+          }}
+        >
+          <ExternalLink aria-hidden="true" />
+        </button>
         {tutorialProject ? (
           <span className="project-list-lock" aria-label={t("project.tutorialLocked")} title={t("project.tutorialLocked")}>
             <Lock aria-hidden="true" />
@@ -8228,6 +8394,17 @@ function ProjectListRow({
             <Popover.Content className="project-card-actions-popover" isNonModal offset={8} placement="bottom end">
               <Popover.Dialog>
                 <div className="project-card-actions-menu" aria-label={t("project.actionsLabel", { name: project.name })}>
+                  <Button
+                    className="project-card-actions-menu-item"
+                    variant="ghost"
+                    onPress={() => {
+                      setActionsOpen(false);
+                      onOpenProjectInNewWindow(project);
+                    }}
+                  >
+                    <ExternalLink aria-hidden="true" />
+                    <span>{t("project.openInNewWindow")}</span>
+                  </Button>
                   <Button className="project-card-actions-menu-item" variant="ghost" onPress={openProjectForEditing}>
                     <Pencil aria-hidden="true" />
                     <span>{t("project.editProject")}</span>
@@ -14029,6 +14206,7 @@ function WorkspaceScreen({
   onImportAssetPaths,
   onRenameAsset,
   onBackToProjects,
+  onOpenNewWindow,
   onOpenSettings,
   suppressStoryboardEmptyGenerateAction,
   presentationRequestId,
@@ -14130,6 +14308,7 @@ function WorkspaceScreen({
   onImportAssetPaths: (filePaths: string[]) => void;
   onRenameAsset: (assetId: string, fileName: string) => void;
   onBackToProjects: () => void;
+  onOpenNewWindow?: () => void;
   onOpenSettings: () => void;
   suppressStoryboardEmptyGenerateAction: boolean;
   presentationRequestId: number;
@@ -14335,6 +14514,18 @@ function WorkspaceScreen({
           <button className="workspace-back-button" type="button" aria-label={t("workspace.backToProjects")} onClick={onBackToProjects}>
             <ArrowLeft aria-hidden="true" />
           </button>
+          {onOpenNewWindow ? (
+            <button
+              className="workspace-new-window-button"
+              type="button"
+              aria-label={t("workspace.newWindow")}
+              title={t("workspace.newWindowHint", { shortcut: getNewWindowShortcutLabel(isMacPlatform()) })}
+              onClick={onOpenNewWindow}
+            >
+              <ExternalLink aria-hidden="true" />
+              <span>{t("workspace.newWindow")}</span>
+            </button>
+          ) : null}
           <WorkspaceProjectTitleWithCover
             projectName={projectName}
             projectCoverUrl={projectCoverUrl}
@@ -14581,13 +14772,30 @@ function ScriptPanel({
   onOpenVoiceSettings: () => void;
 }) {
   const { t } = useI18n();
-  const { speechState, speechError, speak, stopSpeech } = useElevenLabsSpeaker();
+  const { speechState, speechError, speak, stopSpeech, setSpeechPlaybackRate } = useElevenLabsSpeaker();
   const [readDurationSeconds, setReadDurationSeconds] = useState<number | null>(null);
+  const [playbackRate, setPlaybackRate] = useState(readStoredScriptSpeechPlaybackRate);
+  const [rateMenuOpen, setRateMenuOpen] = useState(false);
   const [speechFloatOffset, setSpeechFloatOffset] = useState(readStoredScriptSpeechFloatOffset);
   const speechFloatRef = useRef<HTMLDivElement | null>(null);
   const scriptPlainText = useMemo(() => stripScriptHtmlToPlainText(scriptRichText), [scriptRichText]);
   const speechReady = Boolean(speechVoiceId);
   const speechBusy = speechState !== "idle";
+
+  useEffect(() => {
+    setSpeechPlaybackRate(playbackRate);
+  }, [playbackRate]);
+
+  function selectScriptPlaybackRate(nextRate: number) {
+    setPlaybackRate(nextRate);
+    setSpeechPlaybackRate(nextRate);
+    setRateMenuOpen(false);
+    try {
+      window.localStorage.setItem(SCRIPT_SPEECH_PLAYBACK_RATE_STORAGE_KEY, String(nextRate));
+    } catch {
+      // Local storage can be unavailable in hardened shells; keep the in-memory rate.
+    }
+  }
 
   function startSpeechFloatDrag(event: React.PointerEvent<HTMLSpanElement>) {
     event.preventDefault();
@@ -14761,9 +14969,43 @@ function ScriptPanel({
               {readDurationSeconds !== null ? (
                 <span className="script-speech-duration actual">
                   <CircleCheck aria-hidden="true" />
-                  {t("script.speech.actualDuration", { duration: formatSpeechDuration(readDurationSeconds) })}
+                  {t("script.speech.actualDuration", { duration: formatSpeechDuration(readDurationSeconds / playbackRate) })}
                 </span>
               ) : null}
+              <Popover isOpen={rateMenuOpen} onOpenChange={setRateMenuOpen}>
+                <Popover.Trigger>
+                  <Button
+                    className={cn("script-speech-rate-button", playbackRate !== 1 && "active")}
+                    variant="ghost"
+                    aria-label={`${t("script.speech.playbackRate")} ${formatPresentationPlaybackRate(playbackRate)}`}
+                  >
+                    <span>{formatPresentationPlaybackRate(playbackRate)}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </Button>
+                </Popover.Trigger>
+                <Popover.Content className="script-speech-rate-popover" isNonModal offset={8} placement="bottom">
+                  <Popover.Dialog>
+                    <div className="script-speech-rate-menu" role="menu" aria-label={t("script.speech.playbackRate")}>
+                      {scriptSpeechPlaybackRates.map((rate) => {
+                        const isSelected = rate === playbackRate;
+                        return (
+                          <button
+                            key={rate}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isSelected}
+                            className={cn("script-speech-rate-option", isSelected && "selected")}
+                            onClick={() => selectScriptPlaybackRate(rate)}
+                          >
+                            <span>{formatPresentationPlaybackRate(rate)}</span>
+                            {isSelected ? <Check aria-hidden="true" /> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Popover.Dialog>
+                </Popover.Content>
+              </Popover>
               <button
                 className={cn("script-speech-button", speechBusy && "busy")}
                 disabled={!scriptPlainText && speechReady}

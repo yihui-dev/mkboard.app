@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen as electronScreen, shell } from "electron";
 import type { NativeImage, WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -109,6 +109,7 @@ import type {
   ImageRatio,
   InterfaceLanguage,
   OnboardingStatePatch,
+  OpenNewWindowInput,
   PickedProjectCoverFile,
   ProjectAsset,
   ProjectDetail,
@@ -142,7 +143,9 @@ import type {
 
 app.setName("MkBoard");
 
-let mainWindow: BrowserWindow | null = null;
+const appWindows = new Set<BrowserWindow>();
+let lastFocusedAppWindow: BrowserWindow | null = null;
+const windowActiveViews = new Map<number, McpActiveViewReport>();
 let store: MkboardStore;
 let byokStore: ByokStore;
 let cloudSync: CloudSyncService;
@@ -177,10 +180,70 @@ const localDeliveryFailurePrefix = "本地写回失败：";
 const singleInstanceLock = app.requestSingleInstanceLock();
 const storyboardParseLogPrefix = "[MkBoard][StoryboardParse]";
 
+function getLiveAppWindows(): BrowserWindow[] {
+  return Array.from(appWindows).filter((win) => !win.isDestroyed());
+}
+
+function getPrimaryAppWindow(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && !focused.isDestroyed() && appWindows.has(focused)) return focused;
+  if (lastFocusedAppWindow && !lastFocusedAppWindow.isDestroyed() && appWindows.has(lastFocusedAppWindow)) {
+    return lastFocusedAppWindow;
+  }
+  return getLiveAppWindows()[0] ?? null;
+}
+
+function findAppWindowViewingProject(projectId?: string): BrowserWindow | null {
+  if (!projectId) return null;
+  for (const win of getLiveAppWindows()) {
+    if (win.webContents.isDestroyed()) continue;
+    const view = windowActiveViews.get(win.webContents.id);
+    if (view?.projectId === projectId) return win;
+  }
+  return null;
+}
+
+function resolveDialogOwnerWindow(sender?: WebContents | null): BrowserWindow | null {
+  if (sender && !sender.isDestroyed()) {
+    const owner = BrowserWindow.fromWebContents(sender);
+    if (owner && !owner.isDestroyed()) return owner;
+  }
+  return getPrimaryAppWindow();
+}
+
+function broadcastToAppWindows(channel: string, payload: unknown, options?: { excludeSenderId?: number; extraSender?: WebContents | null }): void {
+  const deliveredIds = new Set<number>();
+  for (const win of getLiveAppWindows()) {
+    if (win.webContents.isDestroyed()) continue;
+    const id = win.webContents.id;
+    if (options?.excludeSenderId !== undefined && id === options.excludeSenderId) continue;
+    try {
+      win.webContents.send(channel, payload);
+      deliveredIds.add(id);
+    } catch {
+      // Window may close between check and send.
+    }
+  }
+  const extra = options?.extraSender;
+  if (extra && !extra.isDestroyed() && !deliveredIds.has(extra.id) && options?.excludeSenderId !== extra.id) {
+    try {
+      extra.send(channel, payload);
+    } catch {
+      // Ignore closed WebContents.
+    }
+  }
+}
+
+function notifyOtherWindowsProjectChanged(sender: WebContents | null | undefined, projectId: string, tool: string): void {
+  if (!projectId) return;
+  const payload = { projectId, source: "window" as const, tool };
+  companionServer?.broadcastEvent("project-changed-externally", payload);
+  broadcastToAppWindows("mkboard:project-changed-externally", payload, { excludeSenderId: sender?.id });
+}
+
 function emitDesktopUpdateState(state: DesktopVersionCheckResult): void {
   companionServer?.broadcastEvent("desktop-update-state", state);
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send("mkboard:desktop-update-state", state);
+  broadcastToAppWindows("mkboard:desktop-update-state", state);
 }
 
 function hasActiveDesktopWork(): boolean {
@@ -789,10 +852,7 @@ async function executeConfirmedDreaminaAgentGeneration(
     updateActiveStoryboardVideoTask(input.projectId, taskEvent);
     const fullEvent = { projectId: input.projectId, ...taskEvent } satisfies StoryboardVideoGenerationEvent;
     companionServer?.broadcastEvent("storyboard-video-generation-event", fullEvent);
-    const targetSender = sender && !sender.isDestroyed() ? sender : mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-    if (targetSender) {
-      targetSender.send("mkboard:storyboard-video-generation-event", fullEvent);
-    }
+    broadcastToAppWindows("mkboard:storyboard-video-generation-event", fullEvent, { extraSender: sender });
   };
 
   mkdirSync(outputDir, { recursive: true });
@@ -943,12 +1003,34 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
-function createWindow(): void {
+function computeNextWindowBounds(): { x?: number; y?: number; width: number; height: number } {
+  const defaultWidth = 1440;
+  const defaultHeight = 920;
+  const reference = getPrimaryAppWindow();
+  if (!reference || reference.isDestroyed()) {
+    return { width: defaultWidth, height: defaultHeight };
+  }
+  const refBounds = reference.getBounds();
+  const width = Math.max(1180, refBounds.width || defaultWidth);
+  const height = Math.max(720, refBounds.height || defaultHeight);
+  const display = electronScreen.getDisplayMatching(refBounds);
+  const workArea = display.workArea;
+  const offset = 32;
+  let nextX = refBounds.x + offset;
+  let nextY = refBounds.y + offset;
+  if (nextX + width > workArea.x + workArea.width || nextY + height > workArea.y + workArea.height) {
+    nextX = workArea.x + 24;
+    nextY = workArea.y + 24;
+  }
+  return { x: nextX, y: nextY, width, height };
+}
+
+function createWindow(options?: OpenNewWindowInput): BrowserWindow {
   const appIcon = loadAppIcon();
+  const bounds = computeNextWindowBounds();
 
   const window = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    ...bounds,
     minWidth: 1180,
     minHeight: 720,
     title: "MkBoard",
@@ -963,10 +1045,22 @@ function createWindow(): void {
       zoomFactor: lockedZoomFactor
     }
   });
-  mainWindow = window;
+  appWindows.add(window);
+  lastFocusedAppWindow = window;
+  const webContentsId = window.webContents.id;
+
+  window.on("focus", () => {
+    lastFocusedAppWindow = window;
+    const savedView = windowActiveViews.get(webContentsId);
+    if (savedView) forwardActiveViewToMcp(savedView);
+  });
 
   window.on("closed", () => {
-    if (mainWindow === window) mainWindow = null;
+    appWindows.delete(window);
+    windowActiveViews.delete(webContentsId);
+    if (lastFocusedAppWindow === window) {
+      lastFocusedAppWindow = getLiveAppWindows()[0] ?? null;
+    }
   });
 
   lockWindowZoom(window);
@@ -981,13 +1075,28 @@ function createWindow(): void {
     void openExternalUrl(url).catch(() => undefined);
   });
 
-  const loadPromise = isDev && process.env.ELECTRON_RENDERER_URL
-    ? window.loadURL(process.env.ELECTRON_RENDERER_URL)
-    : window.loadFile(join(__dirname, "../renderer/index.html"));
+  const query: Record<string, string> = {};
+  if (options?.projectId && typeof options.projectId === "string" && options.projectId.trim()) {
+    query.projectId = options.projectId.trim();
+  }
+  if (options?.tab && (options.tab === "script" || options.tab === "storyboard" || options.tab === "assets")) {
+    query.tab = options.tab;
+  }
+  const hasQuery = Object.keys(query).length > 0;
+
+  let loadPromise: Promise<void>;
+  if (isDev && process.env.ELECTRON_RENDERER_URL) {
+    const devUrl = new URL(process.env.ELECTRON_RENDERER_URL);
+    for (const [k, v] of Object.entries(query)) devUrl.searchParams.set(k, v);
+    loadPromise = window.loadURL(devUrl.toString());
+  } else {
+    loadPromise = window.loadFile(join(__dirname, "../renderer/index.html"), hasQuery ? { query } : undefined);
+  }
 
   void loadPromise;
   if (isReleaseSmokeTest) installReleaseSmokeTestHooks(window, loadPromise);
   openDevToolsInDevelopment(window);
+  return window;
 }
 
 function installReleaseSmokeTestHooks(window: BrowserWindow, loadPromise: Promise<void>): void {
@@ -1069,28 +1178,19 @@ function protocolUrlsFromArgv(argv: string[]): string[] {
 }
 
 function focusMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    mainWindow = null;
-    if (app.isReady()) createWindow();
+  let target = getPrimaryAppWindow();
+  if (!target || target.isDestroyed()) {
+    if (app.isReady()) target = createWindow();
   }
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  if (!mainWindow.isVisible()) mainWindow.show();
-  mainWindow.focus();
+  if (!target || target.isDestroyed()) return;
+  if (target.isMinimized()) target.restore();
+  if (!target.isVisible()) target.show();
+  target.focus();
 }
 
 function sendAgentEventToRenderer(preferredWebContents: WebContents | null, payload: AgentStreamEvent): void {
   companionServer?.broadcastEvent("agent-event", payload);
-  const currentWebContents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-  for (const targetWebContents of [currentWebContents, preferredWebContents]) {
-    if (!targetWebContents || targetWebContents.isDestroyed()) continue;
-    try {
-      targetWebContents.send("mkboard:agent-event", payload);
-      return;
-    } catch {
-      // The initiating window can close between the isDestroyed check and send.
-    }
-  }
+  broadcastToAppWindows("mkboard:agent-event", payload, { extraSender: preferredWebContents });
 }
 
 function lockWindowZoom(window: BrowserWindow): void {
@@ -1108,10 +1208,26 @@ function lockWindowZoom(window: BrowserWindow): void {
     resetZoom();
   });
   webContents.on("before-input-event", (event, input) => {
+    if (isNewWindowInputShortcut(input)) {
+      event.preventDefault();
+      createWindow();
+      return;
+    }
     if (!isZoomShortcut(input)) return;
     event.preventDefault();
     resetZoom();
   });
+}
+
+function isNewWindowInputShortcut(input: Electron.Input): boolean {
+  if (input.type !== "keyDown" || input.alt) return false;
+  const isKeyN = input.key.toLowerCase() === "n" || input.code.toLowerCase() === "keyn";
+  if (!isKeyN) return false;
+  if (process.platform === "darwin") {
+    // Command+Shift+N here (Command+N is handled via native macOS menu accelerator)
+    return input.meta && !input.control && input.shift;
+  }
+  return input.control && !input.meta && input.shift;
 }
 
 function isZoomShortcut(input: Electron.Input): boolean {
@@ -1204,8 +1320,7 @@ async function sendAgentMessageInternal(request: AgentRequest, sender: WebConten
     updateActiveStoryboardVideoTask(request.projectId, taskEvent);
     const fullEvent = { projectId: request.projectId, ...taskEvent } satisfies StoryboardVideoGenerationEvent;
     companionServer?.broadcastEvent("storyboard-video-generation-event", fullEvent);
-    const target = sender && !sender.isDestroyed() ? sender : mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-    if (target) target.send("mkboard:storyboard-video-generation-event", fullEvent);
+    broadcastToAppWindows("mkboard:storyboard-video-generation-event", fullEvent, { extraSender: sender });
   };
   try {
     let response: AgentResponse;
@@ -1324,7 +1439,7 @@ async function sendAgentMessageInternal(request: AgentRequest, sender: WebConten
   }
 }
 
-function handleReportActiveView(view: McpActiveViewReport): void {
+function forwardActiveViewToMcp(view: McpActiveViewReport): void {
   if (typeof view?.speechVoiceId === "string" && view.speechVoiceId.trim()) {
     lastReportedSpeechVoiceId = view.speechVoiceId.trim();
   }
@@ -1344,8 +1459,23 @@ function handleReportActiveView(view: McpActiveViewReport): void {
   });
 }
 
+function handleReportActiveView(view: McpActiveViewReport, sender?: WebContents | null): void {
+  if (sender && !sender.isDestroyed()) {
+    windowActiveViews.set(sender.id, view);
+    const primary = getPrimaryAppWindow();
+    if (primary && !primary.isDestroyed() && primary.webContents.id !== sender.id) {
+      if (typeof view?.speechVoiceId === "string" && view.speechVoiceId.trim()) {
+        lastReportedSpeechVoiceId = view.speechVoiceId.trim();
+      }
+      return;
+    }
+  }
+  forwardActiveViewToMcp(view);
+}
+
 async function dispatchCompanionRpc(method: string, args: unknown[]): Promise<unknown> {
-  const defaultSender = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  const primaryWin = getPrimaryAppWindow();
+  const defaultSender = primaryWin && !primaryWin.isDestroyed() ? primaryWin.webContents : null;
   switch (method) {
     case "getCodexStatus":
       return getCodexCliStatus();
@@ -1601,6 +1731,9 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:scan-local-cli-agents", () => scanLocalCliAgents());
   ipcMain.handle("mkboard:test-hyperframes-doctor", () => testHyperframesDoctor());
   ipcMain.handle("mkboard:open-external", (_event, url: string) => openExternalUrl(url));
+  ipcMain.handle("mkboard:open-new-window", (_event, input?: OpenNewWindowInput) => {
+    createWindow(input);
+  });
   ipcMain.handle("mkboard:get-byok-settings", () => byokStore.getSnapshot());
   ipcMain.handle("mkboard:save-byok-provider", (_event, input: ByokSaveInput) => byokStore.saveProvider(input));
   ipcMain.handle("mkboard:clear-byok-provider", (_event, providerId: ByokProviderId) => byokStore.clearProviderKey(providerId));
@@ -1633,7 +1766,7 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:set-mcp-bridge-enabled", (_event, enabled: boolean) =>
     mcpBridge?.setEnabled(enabled === true, companionServer?.getStatus().mcpHttpUrl) ?? null
   );
-  ipcMain.on("mkboard:report-active-view", (_event, view: McpActiveViewReport) => handleReportActiveView(view));
+  ipcMain.on("mkboard:report-active-view", (event, view: McpActiveViewReport) => handleReportActiveView(view, event.sender));
   ipcMain.handle("mkboard:open-hyperframes-studio", async (_event, input: HyperframesStudioOpenInput) => openHyperframesStudio(input));
   ipcMain.handle("mkboard:get-elevenlabs-status", () => elevenLabs.getStatus());
   ipcMain.handle("mkboard:save-elevenlabs-api-key", (_event, apiKey: string) => elevenLabs.saveApiKey(apiKey));
@@ -1672,9 +1805,11 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:list-archived-projects", () => store.listArchivedProjects());
   ipcMain.handle("mkboard:list-deleted-projects", () => store.listDeletedProjects());
   ipcMain.handle("mkboard:count-retained-projects", () => store.countRetainedProjects());
-  ipcMain.handle("mkboard:create-project", (_event, input: CreateProjectInput) =>
-    store.createProject({ ...input, interfaceLanguage: normalizeInterfaceLanguage(input.interfaceLanguage) })
-  );
+  ipcMain.handle("mkboard:create-project", (event, input: CreateProjectInput) => {
+    const created = store.createProject({ ...input, interfaceLanguage: normalizeInterfaceLanguage(input.interfaceLanguage) });
+    notifyOtherWindowsProjectChanged(event.sender, created.project.id, "create_project");
+    return created;
+  });
   ipcMain.handle("mkboard:list-templates", (_event, interfaceLanguage?: InterfaceLanguage) => store.listTemplates(normalizeInterfaceLanguage(interfaceLanguage)));
   ipcMain.handle("mkboard:create-template", (_event, input: CreateProjectTemplateInput) =>
     store.createTemplate({ ...input, interfaceLanguage: normalizeInterfaceLanguage(input.interfaceLanguage) })
@@ -1688,10 +1823,18 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:update-taste", (_event, input: UpdateTasteInput) => store.updateTaste(input));
   ipcMain.handle("mkboard:delete-taste", (_event, tasteId: string) => store.deleteTaste(tasteId));
   ipcMain.handle("mkboard:import-taste-from-source", (_event, input: ExternalSourceImportInput) => importTasteFromSource(store, input));
-  ipcMain.handle("mkboard:save-project-taste", (_event, projectId: string, tasteId: string) => store.saveProjectTaste(projectId, tasteId));
-  ipcMain.handle("mkboard:update-project", (_event, input: UpdateProjectInput) => store.updateProject(input));
-  ipcMain.handle("mkboard:choose-project-cover-file", async (): Promise<PickedProjectCoverFile | null> => {
-    const ownerWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+  ipcMain.handle("mkboard:save-project-taste", (event, projectId: string, tasteId: string) => {
+    const saved = store.saveProjectTaste(projectId, tasteId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_project");
+    return saved;
+  });
+  ipcMain.handle("mkboard:update-project", (event, input: UpdateProjectInput) => {
+    const updated = store.updateProject(input);
+    notifyOtherWindowsProjectChanged(event.sender, input.id, "update_project");
+    return updated;
+  });
+  ipcMain.handle("mkboard:choose-project-cover-file", async (event): Promise<PickedProjectCoverFile | null> => {
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
     const options: Electron.OpenDialogOptions = {
       properties: ["openFile"],
       filters: [
@@ -1741,56 +1884,87 @@ function registerIpc(): void {
       suggestedRatio: suggestProjectCoverRatio(width, height)
     };
   });
-  ipcMain.handle("mkboard:update-project-cover", (_event, input: UpdateProjectCoverInput) =>
-    store.updateProjectCover({
+  ipcMain.handle("mkboard:update-project-cover", (event, input: UpdateProjectCoverInput) => {
+    const updated = store.updateProjectCover({
       ...input,
       interfaceLanguage: normalizeInterfaceLanguage(input.interfaceLanguage)
-    })
-  );
+    });
+    notifyOtherWindowsProjectChanged(event.sender, input.projectId, "update_project");
+    return updated;
+  });
   ipcMain.handle("mkboard:get-project", async (_event, projectId: string, interfaceLanguage?: InterfaceLanguage) => {
     const language = normalizeInterfaceLanguage(interfaceLanguage);
     store.getProject(projectId, language);
     await store.ensureProjectVideoTailPosters(projectId);
     return store.getProject(projectId, language);
   });
-  ipcMain.handle("mkboard:archive-project", (_event, projectId: string) => store.archiveProject(projectId));
-  ipcMain.handle("mkboard:unarchive-project", (_event, projectId: string) => store.unarchiveProject(projectId));
-  ipcMain.handle("mkboard:trash-project", (_event, projectId: string) => store.trashProject(projectId));
-  ipcMain.handle("mkboard:restore-project", (_event, projectId: string) => store.restoreProject(projectId));
-  ipcMain.handle("mkboard:delete-project", (_event, projectId: string) => store.deleteProject(projectId));
-  ipcMain.handle("mkboard:update-script", (_event, projectId: string, scriptHtml: string) => store.updateScript(projectId, scriptHtml));
+  ipcMain.handle("mkboard:archive-project", (event, projectId: string) => {
+    const list = store.archiveProject(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "archive_project");
+    return list;
+  });
+  ipcMain.handle("mkboard:unarchive-project", (event, projectId: string) => {
+    const list = store.unarchiveProject(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "restore_project");
+    return list;
+  });
+  ipcMain.handle("mkboard:trash-project", (event, projectId: string) => {
+    const list = store.trashProject(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "trash_project");
+    return list;
+  });
+  ipcMain.handle("mkboard:restore-project", (event, projectId: string) => {
+    const list = store.restoreProject(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "restore_project");
+    return list;
+  });
+  ipcMain.handle("mkboard:delete-project", (event, projectId: string) => {
+    const list = store.deleteProject(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "delete_project_permanently");
+    return list;
+  });
+  ipcMain.handle("mkboard:update-script", (event, projectId: string, scriptHtml: string) => {
+    store.updateScript(projectId, scriptHtml);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_script");
+  });
   ipcMain.handle("mkboard:get-active-storyboard-parse-run", (_event, projectId: string) => {
     const activeRun = activeStoryboardParseRuns.get(projectId) ?? null;
     store.markInterruptedStoryboardParseRuns(projectId, activeRun?.clientRunId);
     return activeRun;
   });
-  ipcMain.handle("mkboard:generate-storyboard", (event, inputOrProjectId: GenerateStoryboardInput | string, legacyAgentCliId?: AgentCliId) => {
+  ipcMain.handle("mkboard:generate-storyboard", async (event, inputOrProjectId: GenerateStoryboardInput | string, legacyAgentCliId?: AgentCliId) => {
     const input: GenerateStoryboardInput =
       typeof inputOrProjectId === "string" ? { projectId: inputOrProjectId, agentCliId: legacyAgentCliId } : inputOrProjectId;
-    return runStoryboardParse(input, event.sender);
+    const rows = await runStoryboardParse(input, event.sender);
+    notifyOtherWindowsProjectChanged(event.sender, input.projectId, "update_shot");
+    return rows;
   });
-  ipcMain.handle("mkboard:create-shots", (_event, projectId: string, count: number) => {
+  ipcMain.handle("mkboard:create-shots", (event, projectId: string, count: number) => {
     const rows = store.createShots(projectId, count);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
-  ipcMain.handle("mkboard:insert-shot", (_event, projectId: string, targetRowId: string, placement: "before" | "after") => {
+  ipcMain.handle("mkboard:insert-shot", (event, projectId: string, targetRowId: string, placement: "before" | "after") => {
     const rows = store.insertShot(projectId, targetRowId, placement);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
-  ipcMain.handle("mkboard:duplicate-shots", (_event, projectId: string, rowIds: string[]) => {
+  ipcMain.handle("mkboard:duplicate-shots", (event, projectId: string, rowIds: string[]) => {
     const rows = store.duplicateShots(projectId, rowIds);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
-  ipcMain.handle("mkboard:delete-shots", (_event, projectId: string, rowIds: string[]) => {
+  ipcMain.handle("mkboard:delete-shots", (event, projectId: string, rowIds: string[]) => {
     const rows = store.deleteShots(projectId, rowIds);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
   ipcMain.handle("mkboard:get-shot-media-update", (_event, projectId: string) => store.getShotMediaUpdate(projectId));
-  ipcMain.handle("mkboard:choose-shot-media", async (_event, projectId: string, rowId: string) => {
+  ipcMain.handle("mkboard:choose-shot-media", async (event, projectId: string, rowId: string) => {
     const options = {
       title: "选择画面素材",
       properties: ["openFile", "multiSelections"],
@@ -1805,47 +1979,63 @@ function registerIpc(): void {
         { name: "所有文件", extensions: ["*"] }
       ]
     } satisfies Electron.OpenDialogOptions;
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
+    const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled) return store.getShotMediaUpdate(projectId);
     const updated = await store.importShotMediaPaths(projectId, rowId, result.filePaths);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return updated;
   });
-  ipcMain.handle("mkboard:import-shot-media-paths", async (_event, projectId: string, rowId: string, filePaths: string[]) => {
+  ipcMain.handle("mkboard:import-shot-media-paths", async (event, projectId: string, rowId: string, filePaths: string[]) => {
     const updated = await store.importShotMediaPaths(projectId, rowId, filePaths);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return updated;
   });
-  ipcMain.handle("mkboard:import-clipboard-image-as-shot-media", (_event, projectId: string, rowId: string) => {
+  ipcMain.handle("mkboard:import-clipboard-image-as-shot-media", (event, projectId: string, rowId: string) => {
     const image = clipboard.readImage();
     if (image.isEmpty()) return store.getShotMediaUpdate(projectId);
     const updated = store.importShotMediaBuffer(projectId, rowId, `clipboard-${Date.now()}.png`, image.toPNG());
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return updated;
   });
-  ipcMain.handle("mkboard:update-shot", (_event, projectId: string, input: UpdateShotInput) => {
+  ipcMain.handle("mkboard:update-shot", (event, projectId: string, input: UpdateShotInput) => {
     const rows = store.updateShot(projectId, input);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
-  ipcMain.handle("mkboard:update-shot-media", (_event, projectId: string, rowId: string, assetIds: string[]) => {
+  ipcMain.handle("mkboard:update-shot-media", (event, projectId: string, rowId: string, assetIds: string[]) => {
     const updated = store.updateShotMedia(projectId, rowId, assetIds);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return updated;
   });
-  ipcMain.handle("mkboard:reorder-shots", (_event, projectId: string, sourceRowId: string, targetRowId: string) => {
+  ipcMain.handle("mkboard:reorder-shots", (event, projectId: string, sourceRowId: string, targetRowId: string) => {
     const rows = store.reorderShots(projectId, sourceRowId, targetRowId);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return rows;
   });
-  ipcMain.handle("mkboard:save-columns", (_event, projectId: string, columns: StoryboardColumn[]) => store.saveColumns(projectId, columns));
-  ipcMain.handle("mkboard:save-image-ratio", (_event, projectId: string, imageRatio: ImageRatio) => {
+  ipcMain.handle("mkboard:save-columns", (event, projectId: string, columns: StoryboardColumn[]) => {
+    const saved = store.saveColumns(projectId, columns);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
+    return saved;
+  });
+  ipcMain.handle("mkboard:save-image-ratio", (event, projectId: string, imageRatio: ImageRatio) => {
     const ratio = store.saveImageRatio(projectId, imageRatio);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_project");
     return ratio;
   });
-  ipcMain.handle("mkboard:save-storyboard-skill", (_event, projectId: string, skillId: string) => store.saveStoryboardSkill(projectId, skillId));
-  ipcMain.handle("mkboard:choose-assets", async (_event, projectId: string) => {
+  ipcMain.handle("mkboard:save-storyboard-skill", (event, projectId: string, skillId: string) => {
+    const saved = store.saveStoryboardSkill(projectId, skillId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_project");
+    return saved;
+  });
+  ipcMain.handle("mkboard:choose-assets", async (event, projectId: string) => {
     const options = {
       title: "选择素材",
       properties: ["openFile", "multiSelections"],
@@ -1854,18 +2044,26 @@ function registerIpc(): void {
         { name: "所有文件", extensions: ["*"] }
       ]
     } satisfies Electron.OpenDialogOptions;
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
+    const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled) return store.getProject(projectId).assets;
-    return store.importAssetPaths(projectId, result.filePaths);
+    const imported = await store.importAssetPaths(projectId, result.filePaths);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
+    return imported;
   });
-  ipcMain.handle("mkboard:import-asset-paths", (_event, projectId: string, filePaths: string[]) => store.importAssetPaths(projectId, filePaths));
-  ipcMain.handle("mkboard:choose-agent-images", async (_event, projectId: string) => {
+  ipcMain.handle("mkboard:import-asset-paths", async (event, projectId: string, filePaths: string[]) => {
+    const imported = await store.importAssetPaths(projectId, filePaths);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
+    return imported;
+  });
+  ipcMain.handle("mkboard:choose-agent-images", async (event, projectId: string) => {
     const options = {
       title: "选择发送给 Agent 的图片",
       properties: ["openFile", "multiSelections"],
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg", "avif", "heic", "heif"] }]
     } satisfies Electron.OpenDialogOptions;
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
+    const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled || result.filePaths.length === 0) return [];
     return store.importAgentImageAttachmentPaths(projectId, result.filePaths);
   });
@@ -1874,8 +2072,12 @@ function registerIpc(): void {
     if (image.isEmpty()) return [];
     return store.importAgentImageAttachmentBuffer(projectId, `clipboard-${Date.now()}.png`, image.toPNG());
   });
-  ipcMain.handle("mkboard:rename-asset", (_event, projectId: string, assetId: string, fileName: string) => store.renameAsset(projectId, assetId, fileName));
-  ipcMain.handle("mkboard:replace-asset", async (_event, projectId: string, assetId: string) => {
+  ipcMain.handle("mkboard:rename-asset", (event, projectId: string, assetId: string, fileName: string) => {
+    const renamed = store.renameAsset(projectId, assetId, fileName);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
+    return renamed;
+  });
+  ipcMain.handle("mkboard:replace-asset", async (event, projectId: string, assetId: string) => {
     const options = {
       title: "修改素材文件",
       properties: ["openFile"],
@@ -1884,10 +2086,12 @@ function registerIpc(): void {
         { name: "所有文件", extensions: ["*"] }
       ]
     } satisfies Electron.OpenDialogOptions;
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
+    const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled || result.filePaths.length === 0) return store.getShotMediaUpdate(projectId);
     const updated = await store.replaceAssetPath(projectId, assetId, result.filePaths[0]);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return updated;
   });
   ipcMain.handle("mkboard:reveal-asset", (_event, projectId: string, assetId: string) => {
@@ -1895,7 +2099,7 @@ function registerIpc(): void {
     if (!assetPath || !existsSync(assetPath)) throw new Error("素材文件不存在，可能已被移动或删除。");
     shell.showItemInFolder(assetPath);
   });
-  ipcMain.handle("mkboard:download-assets", async (_event, projectId: string, assetIds: string[]) => {
+  ipcMain.handle("mkboard:download-assets", async (event, projectId: string, assetIds: string[]) => {
     const targetIds = Array.from(new Set(assetIds.filter((assetId) => typeof assetId === "string" && assetId.trim().length > 0)));
     if (targetIds.length === 0) return { copiedCount: 0, directory: null };
     const options = {
@@ -1903,7 +2107,8 @@ function registerIpc(): void {
       defaultPath: app.getPath("downloads"),
       properties: ["openDirectory", "createDirectory"]
     } satisfies Electron.OpenDialogOptions;
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
+    const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled || result.filePaths.length === 0) return { copiedCount: 0, directory: null };
 
     const destinationDir = result.filePaths[0];
@@ -1921,7 +2126,7 @@ function registerIpc(): void {
   });
   ipcMain.handle(
     "mkboard:export-project",
-    async (_event, projectId: string, kind: ProjectExportKind, interfaceLanguage?: InterfaceLanguage): Promise<ProjectExportResult> => {
+    async (event, projectId: string, kind: ProjectExportKind, interfaceLanguage?: InterfaceLanguage): Promise<ProjectExportResult> => {
       if (!isProjectExportKind(kind)) throw new Error(localizeProjectExportMessage("invalid-kind", normalizeInterfaceLanguage(interfaceLanguage)));
       const language = normalizeInterfaceLanguage(interfaceLanguage);
       const project = store.getProject(projectId, language);
@@ -1933,7 +2138,8 @@ function registerIpc(): void {
         filters: [{ name: copy.filterName, extensions: [copy.extension] }],
         properties: ["createDirectory", "showOverwriteConfirmation"]
       } satisfies Electron.SaveDialogOptions;
-      const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+      const ownerWindow = resolveDialogOwnerWindow(event.sender);
+      const result = ownerWindow ? await dialog.showSaveDialog(ownerWindow, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return { canceled: true, filePath: null, fileName: null, exportedCount: 0 };
 
       const destinationPath = ensureProjectExportExtension(result.filePath, copy.extension);
@@ -1957,7 +2163,7 @@ function registerIpc(): void {
   );
   ipcMain.handle("mkboard:show-asset-image-context-menu", (event, projectId: string, assetId: string, copyLabel: string) => {
     const image = readAssetClipboardImage(projectId, assetId);
-    const targetWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const targetWindow = resolveDialogOwnerWindow(event.sender);
     const menu = Menu.buildFromTemplate([
       {
         label: copyLabel || "复制图片",
@@ -1968,7 +2174,11 @@ function registerIpc(): void {
     else menu.popup();
     return true;
   });
-  ipcMain.handle("mkboard:delete-assets", (_event, projectId: string, assetIds: string[]) => store.deleteAssets(projectId, assetIds));
+  ipcMain.handle("mkboard:delete-assets", (event, projectId: string, assetIds: string[]) => {
+    const remaining = store.deleteAssets(projectId, assetIds);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
+    return remaining;
+  });
   ipcMain.handle("mkboard:list-skills", (_event, interfaceLanguage?: InterfaceLanguage) => store.listSkills(normalizeInterfaceLanguage(interfaceLanguage)));
   ipcMain.handle("mkboard:create-skill", (_event, input: CreateSkillInput) => store.createSkill(input));
   ipcMain.handle("mkboard:update-skill", (_event, input: UpdateSkillInput) => store.updateSkill(input));
@@ -1989,7 +2199,7 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:install-skillry-pack", (_event, input: SkillryInstallInput) => installSkillryPack(store, input));
   ipcMain.handle("mkboard:sync-skillry-pack-to-mkboard", (_event, slug: string) => syncSkillryPackToMkboard(store, slug));
   ipcMain.handle("mkboard:choose-import-directory-path", async (event) => {
-    const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
     const result = ownerWindow
       ? await dialog.showOpenDialog(ownerWindow, { properties: ["openDirectory"] })
       : await dialog.showOpenDialog({ properties: ["openDirectory"] });
@@ -2003,7 +2213,7 @@ function registerIpc(): void {
         { name: "Skill / Style Package", extensions: ["zip", "tgz", "gz", "md", "css", "json"] }
       ]
     };
-    const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const ownerWindow = resolveDialogOwnerWindow(event.sender);
     const result = ownerWindow ? await dialog.showOpenDialog(ownerWindow, options) : await dialog.showOpenDialog(options);
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
@@ -2019,9 +2229,10 @@ function registerIpc(): void {
   ipcMain.handle("mkboard:execute-confirmed-dreamina-agent-generation", (event, input: ExecuteConfirmedDreaminaAgentGenerationInput) =>
     executeConfirmedDreaminaAgentGeneration(event.sender, input)
   );
-  ipcMain.handle("mkboard:apply-agent-operations", (_event, projectId: string, operations: AgentOperation[]): ApplyAgentOperationsResult => {
+  ipcMain.handle("mkboard:apply-agent-operations", (event, projectId: string, operations: AgentOperation[]): ApplyAgentOperationsResult => {
     const appliedOperations = applyConfirmedAgentOperations(store, projectId, operations);
     cloudSync?.scheduleAutoSync(projectId);
+    notifyOtherWindowsProjectChanged(event.sender, projectId, "update_shot");
     return {
       project: store.getProject(projectId),
       appliedOperations,
@@ -3293,9 +3504,9 @@ function emitStoryboardVideoDeliveryRetryEvent(projectId: string, task: Storyboa
     mediaUpdate: task.status === "succeeded" ? mediaUpdate : undefined
   };
   updateActiveStoryboardVideoTask(projectId, event);
-  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
-  companionServer?.broadcastEvent("storyboard-video-generation-event", { projectId, ...event });
-  mainWindow.webContents.send("mkboard:storyboard-video-generation-event", { projectId, ...event } satisfies StoryboardVideoGenerationEvent);
+  const fullEvent = { projectId, ...event } satisfies StoryboardVideoGenerationEvent;
+  companionServer?.broadcastEvent("storyboard-video-generation-event", fullEvent);
+  broadcastToAppWindows("mkboard:storyboard-video-generation-event", fullEvent);
 }
 
 async function syncPersistedStoryboardVideoTasks(projectId: string): Promise<StoryboardActiveVideoGenerationTask[]> {
@@ -3834,9 +4045,7 @@ function scheduleAgentConversationTitle(projectId: string, conversationId: strin
         conversations: nextDetail.conversations
       };
       companionServer?.broadcastEvent("agent-conversation-title", titlePayload);
-      const target = webContents && !webContents.isDestroyed() ? webContents : mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-      if (!target) return;
-      target.send("mkboard:agent-conversation-title", titlePayload);
+      broadcastToAppWindows("mkboard:agent-conversation-title", titlePayload, { extraSender: webContents });
     } finally {
       activeAgentTitleRuns.delete(runKey);
     }
@@ -3946,8 +4155,7 @@ async function runStoryboardVideoGeneration(input: StoryboardVideoBatchInput, se
     updateActiveStoryboardVideoTask(input.projectId, event);
     const fullEvent = { projectId: input.projectId, ...event } satisfies StoryboardVideoGenerationEvent;
     companionServer?.broadcastEvent("storyboard-video-generation-event", fullEvent);
-    if (!sender || sender.isDestroyed()) return;
-    sender.send("mkboard:storyboard-video-generation-event", fullEvent);
+    broadcastToAppWindows("mkboard:storyboard-video-generation-event", fullEvent, { extraSender: sender });
   };
   const activeVideoRowIds = new Set(
     getActiveStoryboardVideoTasks(input.projectId)
@@ -4253,7 +4461,10 @@ function startMcpBridgeIfEnabled(): void {
       submitImages: (input) => submitStoryboardImageGeneration(input),
       syncImageBatch: (input) => syncStoryboardImageBatch(input),
       syncActiveImages: (projectId) => syncActiveStoryboardImageGenerations(projectId),
-      runVideos: (input) => runStoryboardVideoGeneration(input, mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+      runVideos: (input) => {
+        const primaryWin = getPrimaryAppWindow();
+        return runStoryboardVideoGeneration(input, primaryWin && !primaryWin.isDestroyed() ? primaryWin.webContents : null);
+      },
       getVideoState: (projectId) => getStoryboardVideoGenerationState(projectId),
       cancelVideos: (projectId) => cancelStoryboardVideoGenerations(projectId)
     },
@@ -4274,10 +4485,14 @@ function startMcpBridgeIfEnabled(): void {
         null
       ),
     registerClients: !(isDev && process.env.MKBOARD_TEST_USER_DATA_DIR),
-    getWindow: () => mainWindow,
-    ensureWindow: () => {
-      if (!mainWindow || mainWindow.isDestroyed()) createWindow();
-      return mainWindow as BrowserWindow;
+    getWindow: () => getPrimaryAppWindow(),
+    getWindows: () => getLiveAppWindows(),
+    ensureWindow: (projectId?: string) => {
+      const matching = findAppWindowViewingProject(projectId);
+      if (matching) return matching;
+      const primary = getPrimaryAppWindow();
+      if (primary && !primary.isDestroyed()) return primary;
+      return createWindow(projectId ? { projectId } : undefined);
     },
     log: (message, detail) => (detail === undefined ? console.info(`[MkBoard]${message}`) : console.info(`[MkBoard]${message}`, detail))
   })
@@ -4289,9 +4504,46 @@ function startMcpBridgeIfEnabled(): void {
     });
 }
 
+function configureMenus(): void {
+  if (process.platform === "darwin") {
+    const appMenu = Menu.buildFromTemplate([
+      { role: "appMenu" },
+      {
+        label: "文件",
+        submenu: [
+          {
+            label: "新建窗口",
+            accelerator: "CommandOrControl+N",
+            click: () => {
+              createWindow();
+            }
+          },
+          { type: "separator" },
+          { role: "close", label: "关闭窗口" }
+        ]
+      },
+      { role: "editMenu" },
+      { role: "windowMenu" }
+    ]);
+    Menu.setApplicationMenu(appMenu);
+    app.dock?.setMenu(
+      Menu.buildFromTemplate([
+        {
+          label: "新建窗口",
+          click: () => {
+            createWindow();
+          }
+        }
+      ])
+    );
+  } else {
+    Menu.setApplicationMenu(null);
+  }
+}
+
 if (singleInstanceLock) {
   app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
+    configureMenus();
     const appIcon = loadAppIcon();
     if (appIcon && process.platform === "darwin") app.dock?.setIcon(appIcon);
 
@@ -4307,9 +4559,7 @@ if (singleInstanceLock) {
       speech: elevenLabs,
       getDefaultSpeechVoiceId: () => lastReportedSpeechVoiceId,
       emitProgress: (event: CloudSyncProgressEvent) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("mkboard:cloud-sync-progress", event);
-        }
+        broadcastToAppWindows("mkboard:cloud-sync-progress", event);
       }
     });
     desktopUpdater = new DesktopUpdater({
@@ -4325,7 +4575,7 @@ if (singleInstanceLock) {
     startMcpBridgeIfEnabled();
 
     app.on("activate", () => {
-      if (!mainWindow) createWindow();
+      if (getLiveAppWindows().length === 0) createWindow();
     });
   });
 

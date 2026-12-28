@@ -14,8 +14,10 @@ import {
 } from "../src/script-markdown.ts";
 import { stripScriptHtmlToPlainText } from "../src/shared.ts";
 import {
+  getNewWindowShortcutLabel,
   getWorkspaceTabAriaKeyShortcut,
   getWorkspaceTabShortcutLabel,
+  isNewWindowShortcut,
   resolveWorkspaceTabShortcut
 } from "../src/workspace-shortcuts.ts";
 
@@ -175,4 +177,33 @@ test("StoryboardPresentationDialog 朗读本镜 button restarts current shot nar
   // Presentation description panel exposes a vertical resize handle & hover tab tooltip
   assert.match(appSource, /className=\{cn\("storyboard-presentation-description-resize-handle"/);
   assert.match(appSource, /className="workspace-tab-tooltip"/);
+});
+
+test("multi-window shortcuts, query-param project routing, and script read-aloud playback rates (0.75x–2x)", () => {
+  const base = { key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+  // macOS accepts Cmd+N and Cmd+Shift+N, but never Ctrl+N (Emacs cursor down)
+  assert.equal(isNewWindowShortcut({ ...base, key: "n", code: "KeyN", metaKey: true }, true), true);
+  assert.equal(isNewWindowShortcut({ ...base, key: "N", code: "KeyN", metaKey: true, shiftKey: true }, true), true);
+  assert.equal(isNewWindowShortcut({ ...base, key: "n", code: "KeyN", ctrlKey: true }, true), false);
+  // Windows / Linux accepts Ctrl+Shift+N
+  assert.equal(isNewWindowShortcut({ ...base, key: "N", code: "KeyN", ctrlKey: true, shiftKey: true }, false), true);
+  assert.equal(isNewWindowShortcut({ ...base, key: "n", code: "KeyN", ctrlKey: true }, false), false);
+  assert.equal(getNewWindowShortcutLabel(true), "⌘N");
+  assert.equal(getNewWindowShortcutLabel(false), "Ctrl+Shift+N");
+
+  const appSource = readFileSync(resolve(desktopRoot, "src/renderer/src/App.tsx"), "utf8");
+  const mainSource = readFileSync(resolve(desktopRoot, "src/main/index.ts"), "utf8");
+
+  // Multi-window registry in main process + open-new-window IPC + query routing
+  assert.match(mainSource, /const appWindows = new Set<BrowserWindow>\(\);/);
+  assert.match(mainSource, /ipcMain\.handle\("mkboard:open-new-window"/);
+  assert.match(appSource, /function parseAppRoute\(pathname: string, search\?: string\)/);
+  assert.match(appSource, /params\.get\("projectId"\)/);
+  assert.match(appSource, /className="project-card-newwin-trigger"/);
+  assert.match(appSource, /className="workspace-new-window-button"/);
+
+  // ScriptPanel read-aloud speed selector supporting 0.75x, 1x, 1.25x, 1.5x, 2x
+  assert.match(appSource, /const scriptSpeechPlaybackRates = \[0\.75, 1, 1\.25, 1\.5, 2\] as const;/);
+  assert.match(appSource, /className=\{cn\("script-speech-rate-button"/);
+  assert.match(appSource, /formatSpeechDuration\(readDurationSeconds \/ playbackRate\)/);
 });
