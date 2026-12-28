@@ -3,6 +3,7 @@ import { chmodSync, createReadStream, existsSync, mkdirSync, openSync, readFileS
 import { basename, dirname, extname, join } from "node:path";
 import {
   getSpokenTextFromCell,
+  splitTextIntoSpeechSegments,
   type CloudSyncConfigSnapshot,
   type CloudSyncProgressEvent,
   type CloudSyncProjectRecord,
@@ -25,6 +26,7 @@ type StoredCloudSyncConfig = {
   version: 1;
   workerUrl?: string;
   autoSync?: boolean;
+  lastSpeechVoiceId?: string;
   lastSyncedByProject?: Record<string, CloudSyncProjectRecord>;
 };
 
@@ -36,7 +38,8 @@ type StoredCloudSyncSecret = {
 
 type BlobUploadItem = {
   hash: string;
-  filePath: string;
+  filePath?: string;
+  buffer?: Buffer;
   fileName: string;
   mimeType: string;
   fileSize: number;
@@ -83,6 +86,12 @@ export interface CloudSyncStoreAdapter {
 
 export interface CloudSyncSpeechAdapter {
   getCachedSpeechFilePath(voiceId: string, text: string): string | null;
+  synthesizeSpeechAudio?(
+    input: { text: string; voiceId: string }
+  ): Promise<
+    | { ok: true; audio: Buffer; contentType: string; cached: boolean }
+    | { ok: false; error: string; message?: string }
+  >;
 }
 
 export type CloudSyncFetch = typeof fetch;
@@ -244,7 +253,7 @@ export class CloudSyncService {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.pendingAutoSyncTimers.delete(projectId);
-      void this.syncProject(projectId).catch(() => undefined);
+      void this.syncProject(projectId, { synthesizeMissingSpeech: false }).catch(() => undefined);
     }, AUTO_SYNC_DEBOUNCE_MS);
     this.pendingAutoSyncTimers.set(projectId, timer);
   }
@@ -254,14 +263,17 @@ export class CloudSyncService {
     this.pendingAutoSyncTimers.clear();
   }
 
-  async syncProject(projectId: string, options?: { speechVoiceId?: string }): Promise<CloudSyncProjectResult> {
+  async syncProject(
+    projectId: string,
+    options?: { speechVoiceId?: string; synthesizeMissingSpeech?: boolean }
+  ): Promise<CloudSyncProjectResult> {
     const running = this.activeSyncs.get(projectId);
     if (running) {
       this.queuedResyncProjects.add(projectId);
       return running;
     }
 
-    const task = this.runProjectSync(projectId, options?.speechVoiceId)
+    const task = this.runProjectSync(projectId, options?.speechVoiceId, options?.synthesizeMissingSpeech !== false)
       .finally(() => {
         this.activeSyncs.delete(projectId);
         if (this.queuedResyncProjects.delete(projectId)) {
@@ -295,7 +307,11 @@ export class CloudSyncService {
     }
   }
 
-  private async runProjectSync(projectId: string, explicitVoiceId?: string): Promise<CloudSyncProjectResult> {
+  private async runProjectSync(
+    projectId: string,
+    explicitVoiceId?: string,
+    synthesizeMissingSpeech = true
+  ): Promise<CloudSyncProjectResult> {
     const creds = this.resolveCredentials();
     if (!creds.workerUrl || !creds.syncToken) {
       const msg = "请先在「设置 → 云同步」中配置 Cloudflare Worker 地址与密钥。";
@@ -307,7 +323,13 @@ export class CloudSyncService {
 
     try {
       const detail = this.store.getProject(projectId);
-      const voiceId = (explicitVoiceId || this.getDefaultSpeechVoiceId() || "").trim();
+      const storedConfig = this.readConfig();
+      const liveVoiceId = (explicitVoiceId || this.getDefaultSpeechVoiceId() || "").trim();
+      const voiceId = liveVoiceId || (storedConfig.lastSpeechVoiceId || "").trim();
+      if (liveVoiceId && liveVoiceId !== storedConfig.lastSpeechVoiceId) {
+        storedConfig.lastSpeechVoiceId = liveVoiceId;
+        this.writeConfig(storedConfig);
+      }
       const assetsById = new Map<string, ProjectAsset>();
       const audioAssets: ProjectAsset[] = [];
       for (const asset of detail.assets) {
@@ -318,6 +340,8 @@ export class CloudSyncService {
       const audioByShotNumber = buildAudioLookupByShotNumber(audioAssets);
       const blobsMap = new Map<string, BlobUploadItem>();
       const syncedShots: SyncedShot[] = [];
+      let speechSynthesisDisabled = !synthesizeMissingSpeech;
+      let synthesizedShotsCount = 0;
 
       const registerBlob = async (filePath: string, fileName: string, fallbackMime?: string): Promise<BlobUploadItem | null> => {
         if (!filePath || !existsSync(filePath)) return null;
@@ -336,6 +360,20 @@ export class CloudSyncService {
           fileName: fileName || basename(filePath),
           mimeType,
           fileSize: stats.size
+        };
+        if (!blobsMap.has(hash)) blobsMap.set(hash, item);
+        return item;
+      };
+
+      const registerBufferBlob = (buffer: Buffer, fileName: string, mimeType = "audio/mpeg"): BlobUploadItem | null => {
+        if (!buffer || buffer.byteLength <= 0) return null;
+        const hash = createHash("sha256").update(buffer).digest("hex");
+        const item: BlobUploadItem = {
+          hash,
+          buffer,
+          fileName,
+          mimeType,
+          fileSize: buffer.byteLength
         };
         if (!blobsMap.has(hash)) blobsMap.set(hash, item);
         return item;
@@ -388,16 +426,22 @@ export class CloudSyncService {
             fileSize: mediaBlob.fileSize,
             posterHash,
             posterMimeType,
-            hasEmbeddedAudio: asset.kind === "video" ? inferEmbeddedAudio(asset.name) : false
+            hasEmbeddedAudio: asset.kind === "video" ? detectEmbeddedAudioInVideo(filePath, asset.name) : false
           });
         }
 
-        // Resolve per-shot voiceover audio (1. project audio asset linked or matched by shot number; 2. ElevenLabs local speech cache)
+        // Resolve per-shot voiceover audio in strict accuracy order:
+        //   1. Audio asset explicitly linked to this exact shot (asset.linkedShotId === row.id)
+        //   2. Exact ElevenLabs voiceover for row.content (cached or synthesized on demand), matching Desktop Presentation
+        //   3. Fallback: unlinked audio asset matched by shot number (only when 1 & 2 are unavailable)
         let syncedAudio: SyncedShotAudio | null = null;
-        const matchedAudioAsset = findAudioAssetForShot(row, shotNumber, audioAssets, audioByShotNumber);
-        if (matchedAudioAsset) {
-          const audioPath = this.store.resolveAssetPreviewPath(matchedAudioAsset.id) || matchedAudioAsset.localPath;
-          const audioBlob = await registerBlob(audioPath, matchedAudioAsset.name, "audio/mpeg");
+        const spoken = getSpokenTextFromCell(row.content || "");
+        const silentCue = isSilentNarrationCue(spoken);
+
+        const linkedAudioAsset = audioAssets.find((a) => a.linkedShotId === row.id) ?? null;
+        if (linkedAudioAsset) {
+          const audioPath = this.store.resolveAssetPreviewPath(linkedAudioAsset.id) || linkedAudioAsset.localPath;
+          const audioBlob = await registerBlob(audioPath, linkedAudioAsset.name, "audio/mpeg");
           if (audioBlob) {
             syncedAudio = {
               source: "project-asset",
@@ -408,11 +452,38 @@ export class CloudSyncService {
             };
           }
         }
-        if (!syncedAudio && this.speech && voiceId) {
-          const spoken = getSpokenTextFromCell(row.content || "");
-          if (spoken) {
-            const cachedPath = this.speech.getCachedSpeechFilePath(voiceId, spoken);
-            if (cachedPath) {
+
+        if (!syncedAudio && !silentCue && this.speech && voiceId && spoken) {
+          const segments = splitTextIntoSpeechSegments(spoken);
+          if (segments.length === 1) {
+            let cachedPath = this.speech.getCachedSpeechFilePath(voiceId, segments[0]);
+            if (!cachedPath && !speechSynthesisDisabled && typeof this.speech.synthesizeSpeechAudio === "function") {
+              this.emitProgress({
+                projectId,
+                status: "scanning",
+                message: `正在补全第 ${i + 1}/${detail.rows.length} 镜配音...`
+              });
+              const synth = await this.speech.synthesizeSpeechAudio({ text: segments[0], voiceId });
+              if (synth.ok) {
+                synthesizedShotsCount += 1;
+                cachedPath = this.speech.getCachedSpeechFilePath(voiceId, segments[0]);
+                if (!cachedPath) {
+                  const audioBlob = registerBufferBlob(synth.audio, `voiceover-shot-${shotNumber}.mp3`, synth.contentType || "audio/mpeg");
+                  if (audioBlob) {
+                    syncedAudio = {
+                      source: "elevenlabs-cache",
+                      hash: audioBlob.hash,
+                      fileName: audioBlob.fileName,
+                      mimeType: audioBlob.mimeType,
+                      fileSize: audioBlob.fileSize
+                    };
+                  }
+                }
+              } else if (synth.error === "not_configured" || synth.error === "invalid_key" || synth.error === "quota_exceeded") {
+                speechSynthesisDisabled = true;
+              }
+            }
+            if (!syncedAudio && cachedPath) {
               const audioBlob = await registerBlob(cachedPath, `voiceover-shot-${shotNumber}.mp3`, "audio/mpeg");
               if (audioBlob) {
                 syncedAudio = {
@@ -423,6 +494,64 @@ export class CloudSyncService {
                   fileSize: audioBlob.fileSize
                 };
               }
+            }
+          } else if (segments.length > 1) {
+            const segmentBuffers: Buffer[] = [];
+            let allSegmentsReady = true;
+            for (const segment of segments) {
+              const cachedPath = this.speech.getCachedSpeechFilePath(voiceId, segment);
+              if (cachedPath && existsSync(cachedPath)) {
+                segmentBuffers.push(readFileSync(cachedPath));
+                continue;
+              }
+              if (!speechSynthesisDisabled && typeof this.speech.synthesizeSpeechAudio === "function") {
+                this.emitProgress({
+                  projectId,
+                  status: "scanning",
+                  message: `正在补全第 ${i + 1}/${detail.rows.length} 镜配音...`
+                });
+                const synth = await this.speech.synthesizeSpeechAudio({ text: segment, voiceId });
+                if (synth.ok) {
+                  synthesizedShotsCount += 1;
+                  segmentBuffers.push(synth.audio);
+                  continue;
+                }
+                if (synth.error === "not_configured" || synth.error === "invalid_key" || synth.error === "quota_exceeded") {
+                  speechSynthesisDisabled = true;
+                }
+              }
+              allSegmentsReady = false;
+              break;
+            }
+            if (allSegmentsReady && segmentBuffers.length > 0) {
+              const joined = joinMp3Buffers(segmentBuffers);
+              const audioBlob = registerBufferBlob(joined, `voiceover-shot-${shotNumber}.mp3`, "audio/mpeg");
+              if (audioBlob) {
+                syncedAudio = {
+                  source: "elevenlabs-cache",
+                  hash: audioBlob.hash,
+                  fileName: audioBlob.fileName,
+                  mimeType: audioBlob.mimeType,
+                  fileSize: audioBlob.fileSize
+                };
+              }
+            }
+          }
+        }
+
+        if (!syncedAudio && !silentCue) {
+          const matchedAudioAsset = findFilenameMatchedAudioAsset(shotNumber, audioByShotNumber);
+          if (matchedAudioAsset) {
+            const audioPath = this.store.resolveAssetPreviewPath(matchedAudioAsset.id) || matchedAudioAsset.localPath;
+            const audioBlob = await registerBlob(audioPath, matchedAudioAsset.name, "audio/mpeg");
+            if (audioBlob) {
+              syncedAudio = {
+                source: "project-asset",
+                hash: audioBlob.hash,
+                fileName: audioBlob.fileName,
+                mimeType: audioBlob.mimeType,
+                fileSize: audioBlob.fileSize
+              };
             }
           }
         }
@@ -440,6 +569,7 @@ export class CloudSyncService {
           audio: syncedAudio
         });
       }
+      void synthesizedShotsCount;
 
       // Optional project cover image
       let coverHash: string | null = null;
@@ -579,6 +709,23 @@ export class CloudSyncService {
   }
 
   private async uploadBlob(workerUrl: string, syncToken: string, blob: BlobUploadItem): Promise<void> {
+    if (blob.buffer) {
+      const res = await this.fetchImpl(`${workerUrl}/v1/blobs/${blob.hash}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": blob.mimeType,
+          "X-Mkboard-Mime": blob.mimeType
+        },
+        body: new Uint8Array(blob.buffer),
+        signal: AbortSignal.timeout(120_000)
+      });
+      if (!res.ok) throw new Error(`上传素材 ${blob.fileName} 失败（HTTP ${res.status}）`);
+      return;
+    }
+    if (!blob.filePath) {
+      throw new Error(`上传素材 ${blob.fileName} 失败（缺少本地路径）`);
+    }
     if (blob.fileSize <= MULTIPART_THRESHOLD_BYTES) {
       const bytes = readFileSync(blob.filePath);
       const res = await this.fetchImpl(`${workerUrl}/v1/blobs/${blob.hash}`, {
@@ -685,6 +832,7 @@ export class CloudSyncService {
         version: 1,
         workerUrl: typeof parsed.workerUrl === "string" ? parsed.workerUrl : "",
         autoSync: parsed.autoSync === true,
+        lastSpeechVoiceId: typeof parsed.lastSpeechVoiceId === "string" ? parsed.lastSpeechVoiceId : "",
         lastSyncedByProject: parsed.lastSyncedByProject && typeof parsed.lastSyncedByProject === "object" ? parsed.lastSyncedByProject : {}
       };
     } catch {
@@ -789,6 +937,134 @@ function inferEmbeddedAudio(fileName: string): boolean {
 }
 
 /**
+ * Stage-direction-only pause cues such as "〔停口播 7 秒〕伦敦街头拦车..." mean the shot
+ * intentionally pauses voiceover (usually to let real embedded footage audio play).
+ */
+export function isSilentNarrationCue(text: string): boolean {
+  return /^\s*(?:〔|\[|【|（|\()\s*(?:停口播|暂停口播|无口播|留白|mute\s*narration|pause\s*narration|no\s*narration)/iu.test(
+    text || ""
+  );
+}
+
+/**
+ * Inspect top-level ISO-BMFF / QuickTime container boxes and check whether `moov` contains
+ * an audio track handler (`hdlr` -> `soun`). Skips `mdat` payloads so even multi-GB 4K clips
+ * are inspected in <1 ms with zero external binaries.
+ */
+export function detectEmbeddedAudioInVideo(filePath: string, fileName: string): boolean {
+  if (inferEmbeddedAudio(fileName)) return true;
+  if (!filePath || !existsSync(filePath)) return false;
+  const ext = extname(filePath || fileName).toLowerCase();
+  if (ext !== ".mp4" && ext !== ".m4v" && ext !== ".mov") return false;
+  let fd: number | null = null;
+  try {
+    const fileSize = statSync(filePath).size;
+    if (fileSize < 16) return false;
+    fd = openSync(filePath, "r");
+    const header = Buffer.allocUnsafe(16);
+    let offset = 0;
+    let guard = 0;
+    while (offset + 8 <= fileSize && guard < 256) {
+      guard += 1;
+      const readBytes = readSync(fd, header, 0, Math.min(16, fileSize - offset), offset);
+      if (readBytes < 8) break;
+      let boxSize = header.readUInt32BE(0);
+      const boxType = header.toString("latin1", 4, 8);
+      let headerSize = 8;
+      if (boxSize === 1) {
+        if (readBytes < 16) break;
+        const bigSize = Number(header.readBigUInt64BE(8));
+        if (!Number.isFinite(bigSize) || bigSize < 16) break;
+        boxSize = bigSize;
+        headerSize = 16;
+      } else if (boxSize === 0) {
+        boxSize = fileSize - offset;
+      }
+      if (boxSize < headerSize) break;
+      if (boxType === "moov") {
+        const moovLen = Math.min(boxSize - headerSize, 8 * 1024 * 1024);
+        if (moovLen <= 0) return false;
+        const moovBuf = Buffer.allocUnsafe(moovLen);
+        let loaded = 0;
+        while (loaded < moovLen) {
+          const n = readSync(fd, moovBuf, loaded, moovLen - loaded, offset + headerSize + loaded);
+          if (n <= 0) break;
+          loaded += n;
+        }
+        return moovHasAudioTrack(moovBuf.subarray(0, loaded));
+      }
+      offset += boxSize;
+    }
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return false;
+}
+
+function moovHasAudioTrack(moov: Buffer): boolean {
+  // Scan container boxes recursively for hdlr boxes whose handler_type === 'soun'
+  const containers = new Set(["trak", "mdia", "edts", "udta"]);
+  const stack: Array<{ start: number; end: number }> = [{ start: 0, end: moov.byteLength }];
+  let guard = 0;
+  while (stack.length > 0 && guard < 4096) {
+    guard += 1;
+    const range = stack.pop()!;
+    let pos = range.start;
+    while (pos + 8 <= range.end) {
+      let size = moov.readUInt32BE(pos);
+      const type = moov.toString("latin1", pos + 4, pos + 8);
+      let headerSize = 8;
+      if (size === 1) {
+        if (pos + 16 > range.end) break;
+        size = Number(moov.readBigUInt64BE(pos + 8));
+        headerSize = 16;
+      } else if (size === 0) {
+        size = range.end - pos;
+      }
+      if (!Number.isFinite(size) || size < headerSize || pos + size > range.end) break;
+      if (type === "hdlr") {
+        // FullBox: 4-byte version/flags + 4-byte pre_defined + 4-byte handler_type
+        const handlerOffset = pos + headerSize + 8;
+        if (handlerOffset + 4 <= pos + size && moov.toString("latin1", handlerOffset, handlerOffset + 4) === "soun") {
+          return true;
+        }
+      } else if (containers.has(type)) {
+        stack.push({ start: pos + headerSize, end: pos + size });
+      }
+      pos += size;
+    }
+  }
+  return false;
+}
+
+function joinMp3Buffers(chunks: Buffer[]): Buffer {
+  if (chunks.length <= 1) return chunks[0] ?? Buffer.alloc(0);
+  return Buffer.concat(
+    chunks.map((chunk, index) => {
+      let start = 0;
+      let end = chunk.byteLength;
+      if (index > 0 && chunk.byteLength >= 10 && chunk.toString("latin1", 0, 3) === "ID3") {
+        const size = ((chunk[6] & 0x7f) << 21) | ((chunk[7] & 0x7f) << 14) | ((chunk[8] & 0x7f) << 7) | (chunk[9] & 0x7f);
+        const footer = (chunk[5] & 0x10) !== 0 ? 10 : 0;
+        start = Math.min(chunk.byteLength, 10 + size + footer);
+      }
+      if (index < chunks.length - 1 && end - start >= 128 && chunk.toString("latin1", end - 128, end - 125) === "TAG") {
+        end -= 128;
+      }
+      return chunk.subarray(start, end);
+    })
+  );
+}
+
+/**
  * Extract numeric shot number and optional revision suffix from audio asset file names such as:
  *   配音-镜头03.mp3 -> { shotNum: 3, revision: 0 }
  *   配音-镜头15-2.mp3 -> { shotNum: 15, revision: 2 }
@@ -825,14 +1101,10 @@ function buildAudioLookupByShotNumber(audioAssets: ProjectAsset[]): Map<number, 
   return map;
 }
 
-function findAudioAssetForShot(
-  row: StoryboardRow,
+function findFilenameMatchedAudioAsset(
   shotNumber: string,
-  audioAssets: ProjectAsset[],
   audioByShotNumber: Map<number, ProjectAsset>
 ): ProjectAsset | null {
-  const linked = audioAssets.find((a) => a.linkedShotId === row.id);
-  if (linked) return linked;
   const parsedShotNum = Number.parseInt(shotNumber.replace(/[^\d]/g, ""), 10);
   if (Number.isFinite(parsedShotNum) && parsedShotNum > 0) {
     return audioByShotNumber.get(parsedShotNum) ?? null;

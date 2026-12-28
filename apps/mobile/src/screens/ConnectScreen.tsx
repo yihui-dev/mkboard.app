@@ -70,7 +70,7 @@ export function ConnectScreen({ initialConnection, onConnected, onCancel }: Conn
     if (!permission?.granted) {
       const granted = await requestPermission();
       if (!granted.granted) {
-        setError("未授予相机权限，请粘贴配对码。");
+        setError("未授予相机权限，请改用粘贴配对码");
         return;
       }
     }

@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { fetchProjects, withAuthQuery } from "../api";
+import { fetchProjects, formatRelativeTime, withAuthQuery } from "../api";
 import { colors, radius } from "../theme";
 import type { SyncConnection, SyncedProjectSummary } from "../types";
 
@@ -61,18 +61,36 @@ export function ProjectsScreen({ connection, onSelectProject, onOpenSettings }: 
           <View style={styles.logoMark}>
             <Ionicons name="film" size={16} color={colors.accentForeground} />
           </View>
-          <Text style={styles.title}>MkBoard</Text>
+          <View>
+            <Text style={styles.title}>MkBoard</Text>
+          </View>
         </View>
-        <Pressable
-          onPress={() => {
-            void Haptics.selectionAsync();
-            onOpenSettings();
-          }}
-          style={styles.iconBtn}
-          hitSlop={8}
-        >
-          <Ionicons name="settings-outline" size={18} color={colors.textSecondary} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              void load(true);
+            }}
+            style={styles.iconBtn}
+            hitSlop={8}
+          >
+            {refreshing ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <Ionicons name="refresh" size={17} color={colors.textSecondary} />
+            )}
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onOpenSettings();
+            }}
+            style={styles.iconBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="settings-outline" size={18} color={colors.textSecondary} />
+          </Pressable>
+        </View>
       </View>
 
       {error ? (
@@ -115,13 +133,14 @@ export function ProjectsScreen({ connection, onSelectProject, onOpenSettings }: 
           }
           renderItem={({ item }) => {
             const coverUri = withAuthQuery(item.coverUrl, connection);
+            const syncedLabel = formatRelativeTime(item.syncedAt);
             return (
               <Pressable
                 onPress={() => {
                   void Haptics.selectionAsync();
                   onSelectProject(item);
                 }}
-                style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [styles.card, pressed && { opacity: 0.86 }]}
               >
                 <View style={styles.cover}>
                   {coverUri ? (
@@ -129,13 +148,21 @@ export function ProjectsScreen({ connection, onSelectProject, onOpenSettings }: 
                   ) : (
                     <Ionicons name="film-outline" size={28} color={colors.textMuted} />
                   )}
+                  {item.imageRatio ? (
+                    <View style={styles.ratioBadge}>
+                      <Text style={styles.ratioBadgeText}>{item.imageRatio}</Text>
+                    </View>
+                  ) : null}
                   <View style={styles.shotCountBadge}>
                     <Text style={styles.shotCountText}>{item.shotCount} 镜</Text>
                   </View>
                 </View>
-                <Text style={styles.cardTitle} numberOfLines={1}>
-                  {item.name}
-                </Text>
+                <View style={styles.cardMeta}>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  {syncedLabel ? <Text style={styles.cardSub}>{syncedLabel}</Text> : null}
+                </View>
               </Pressable>
             );
           }}
@@ -177,6 +204,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.text
   },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8
+  },
   iconBtn: {
     width: 34,
     height: 34,
@@ -206,7 +238,7 @@ const styles = StyleSheet.create({
   },
   gridContent: {
     padding: 16,
-    gap: 14,
+    gap: 16,
     flexGrow: 1
   },
   gridRow: {
@@ -231,6 +263,21 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%"
   },
+  ratioBadge: {
+    position: "absolute",
+    left: 8,
+    bottom: 8,
+    backgroundColor: "rgba(17, 19, 23, 0.82)",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.full
+  },
+  ratioBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: colors.textSecondary,
+    fontVariant: ["tabular-nums"]
+  },
   shotCountBadge: {
     position: "absolute",
     right: 8,
@@ -246,11 +293,18 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontVariant: ["tabular-nums"]
   },
-  cardTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.text,
+  cardMeta: {
+    gap: 2,
     paddingHorizontal: 2
+  },
+  cardTitle: {
+    fontSize: 14.5,
+    fontWeight: "600",
+    color: colors.text
+  },
+  cardSub: {
+    fontSize: 11.5,
+    color: colors.textMuted
   },
   center: {
     flex: 1,

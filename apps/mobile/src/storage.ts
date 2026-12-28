@@ -1,8 +1,11 @@
 import * as SecureStore from "expo-secure-store";
+import { DEFAULT_PLAYBACK_RATE, normalizePlaybackRate, type PlaybackRate } from "./lib/playback-sync";
 import type { SyncConnection } from "./types";
 
 const KEY_WORKER_URL = "mkboard_sync_worker_url";
 const KEY_SYNC_TOKEN = "mkboard_sync_token";
+const KEY_PLAYBACK_RATE = "mkboard_playback_rate";
+const KEY_AUTO_ADVANCE = "mkboard_auto_advance";
 
 export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -94,4 +97,38 @@ export async function clearConnection(): Promise<void> {
     SecureStore.deleteItemAsync(KEY_WORKER_URL),
     SecureStore.deleteItemAsync(KEY_SYNC_TOKEN)
   ]);
+}
+
+export async function loadPlaybackRate(): Promise<PlaybackRate> {
+  try {
+    const raw = await SecureStore.getItemAsync(KEY_PLAYBACK_RATE);
+    return normalizePlaybackRate(raw);
+  } catch {
+    return DEFAULT_PLAYBACK_RATE;
+  }
+}
+
+export async function savePlaybackRate(rate: PlaybackRate): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(KEY_PLAYBACK_RATE, String(rate));
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadAutoAdvance(): Promise<boolean> {
+  try {
+    const raw = await SecureStore.getItemAsync(KEY_AUTO_ADVANCE);
+    return raw === "false" ? false : true;
+  } catch {
+    return true;
+  }
+}
+
+export async function saveAutoAdvance(enabled: boolean): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(KEY_AUTO_ADVANCE, enabled ? "true" : "false");
+  } catch {
+    // ignore
+  }
 }

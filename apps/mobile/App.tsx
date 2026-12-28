@@ -17,9 +17,11 @@ export default function App() {
   const [selectedProject, setSelectedProject] = useState<SyncedProjectSummary | null>(null);
 
   useEffect(() => {
+    // mixWithOthers prevents Android VideoView and AudioPlayer from stealing AudioFocus from each other
     void setAudioModeAsync({
       playsInSilentMode: true,
-      shouldPlayInBackground: false
+      shouldPlayInBackground: false,
+      interruptionMode: "mixWithOthers"
     }).catch(() => undefined);
 
     void loadConnection()

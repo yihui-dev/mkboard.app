@@ -1,6 +1,6 @@
 {
   "name": "@mkboard/mobile",
-  "version": "0.3.3",
+  "version": "0.3.7",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -26,6 +26,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --experimental-strip-types --test scripts/playback-sync.test.mjs",
     "android:prebuild": "EXPO_NO_GIT_STATUS=1 CI=1 npx expo prebuild --platform android --no-install",
     "apk:arm64": "test -d android || EXPO_NO_GIT_STATUS=1 CI=1 npx expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true --no-daemon",
     "ios:prebuild": "node scripts/build-ios.mjs --prebuild-only",

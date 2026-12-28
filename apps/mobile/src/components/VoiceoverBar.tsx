@@ -1,167 +1,187 @@
-import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import * as Haptics from "expo-haptics";
-import { colors, radius } from "../theme";
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
+export interface SyncedAudioHandle {
+  seekTo: (seconds: number) => void;
+  restart: (autoPlay?: boolean) => void;
+  pause: () => void;
+  play: () => void;
 }
 
-interface ActiveAudioProps {
+export interface SyncedAudioControllerProps {
   uri: string;
-  onStop: () => void;
+  shouldPlay: boolean;
+  playbackRate: number;
+  onReady?: (durationSeconds: number) => void;
+  onTimeUpdate?: (currentTime: number, durationSeconds: number) => void;
   onEnded?: () => void;
+  onError?: (message: string) => void;
 }
 
-function ActiveAudio({ uri, onStop, onEnded }: ActiveAudioProps) {
-  const player = useAudioPlayer(uri, { updateInterval: 200 });
-  const status = useAudioPlayerStatus(player);
-  const startedRef = useRef(false);
-  const endedFiredRef = useRef(false);
+/**
+ * Headless audio track engine synchronized with StoryboardScreen & InlineVideoPlayer.
+ * Uses `downloadFirst: true` so short narration MP3s buffer locally before starting in lockstep
+ * with video frame 0, eliminating Android network jitter and audio/video drift.
+ */
+export const SyncedAudioController = forwardRef<SyncedAudioHandle, SyncedAudioControllerProps>(
+  function SyncedAudioController({ uri, shouldPlay, playbackRate, onReady, onTimeUpdate, onEnded, onError }, ref) {
+    const player = useAudioPlayer(uri, { updateInterval: 150, downloadFirst: true });
+    const status = useAudioPlayerStatus(player);
 
-  useEffect(() => {
-    if (!startedRef.current) {
-      startedRef.current = true;
-      endedFiredRef.current = false;
-      player.play();
-    }
-  }, [player, uri]);
+    const shouldPlayRef = useRef(shouldPlay);
+    shouldPlayRef.current = shouldPlay;
+    const rateRef = useRef(playbackRate);
+    rateRef.current = playbackRate;
 
-  useEffect(() => {
-    if (status.didJustFinish && !endedFiredRef.current) {
-      endedFiredRef.current = true;
-      onEnded?.();
-    }
-  }, [status.didJustFinish, onEnded]);
+    const readyNotifiedRef = useRef(false);
+    const endedNotifiedRef = useRef(false);
+    const prevDidJustFinishRef = useRef(false);
+    const errorNotifiedRef = useRef<string | null>(null);
 
-  const progress = status.duration > 0 ? Math.min(1, Math.max(0, status.currentTime / status.duration)) : 0;
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
+    const onTimeUpdateRef = useRef(onTimeUpdate);
+    onTimeUpdateRef.current = onTimeUpdate;
+    const onEndedRef = useRef(onEnded);
+    onEndedRef.current = onEnded;
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
 
-  function togglePlay() {
-    void Haptics.selectionAsync();
-    if (status.playing) {
-      player.pause();
-    } else {
-      if (status.duration > 0 && status.currentTime >= status.duration - 0.15) {
-        void player.seekTo(0);
+    const applyRate = (rate: number) => {
+      try {
+        player.shouldCorrectPitch = true;
+        player.setPlaybackRate(rate, "high");
+      } catch {
+        try {
+          player.playbackRate = rate;
+        } catch {
+          // ignore
+        }
       }
-      endedFiredRef.current = false;
-      player.play();
-    }
-  }
+    };
 
-  return (
-    <View style={[styles.bar, styles.barActive]}>
-      <Pressable onPress={togglePlay} style={[styles.btn, styles.btnActive]} hitSlop={8}>
-        <Ionicons
-          name={status.playing ? "pause" : "play"}
-          size={14}
-          color={colors.accentForeground}
-          style={status.playing ? undefined : { marginLeft: 1.5 }}
-        />
-      </Pressable>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]} />
-      </View>
-      <Text style={styles.time}>
-        {formatTime(status.currentTime)} / {formatTime(status.duration)}
-      </Text>
-      <Pressable
-        onPress={() => {
-          void Haptics.selectionAsync();
+    useImperativeHandle(
+      ref,
+      () => ({
+        seekTo(seconds: number) {
+          try {
+            const safeSec = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+            const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
+            const clamped = dur > 0 ? Math.min(safeSec, Math.max(0, dur - 0.05)) : safeSec;
+            if (dur <= 0 || clamped < dur - 0.12) {
+              endedNotifiedRef.current = false;
+            }
+            void player.seekTo(clamped);
+          } catch {
+            // ignore
+          }
+        },
+        restart(autoPlay?: boolean) {
+          try {
+            endedNotifiedRef.current = false;
+            applyRate(rateRef.current);
+            void player.seekTo(0).then(() => {
+              if (autoPlay ?? shouldPlayRef.current) {
+                applyRate(rateRef.current);
+                player.play();
+              }
+            });
+          } catch {
+            // ignore
+          }
+        },
+        pause() {
+          try {
+            player.pause();
+          } catch {
+            // ignore
+          }
+        },
+        play() {
+          try {
+            applyRate(rateRef.current);
+            player.play();
+          } catch {
+            // ignore
+          }
+        }
+      }),
+      [player]
+    );
+
+    useEffect(() => {
+      readyNotifiedRef.current = false;
+      endedNotifiedRef.current = false;
+      prevDidJustFinishRef.current = false;
+      errorNotifiedRef.current = null;
+    }, [uri]);
+
+    // Update playback speed immediately (live mid-playback)
+    useEffect(() => {
+      applyRate(playbackRate);
+    }, [player, playbackRate, status.isLoaded]);
+
+    // Notify ready once audio is downloaded & loaded
+    useEffect(() => {
+      if (status.isLoaded && !readyNotifiedRef.current) {
+        readyNotifiedRef.current = true;
+        applyRate(rateRef.current);
+        onReadyRef.current?.(Number.isFinite(status.duration) ? Math.max(0, status.duration) : 0);
+      }
+    }, [status.isLoaded, status.duration]);
+
+    // Strictly enforce desired play/pause state
+    useEffect(() => {
+      try {
+        if (shouldPlay) {
+          if (status.isLoaded && !endedNotifiedRef.current) {
+            applyRate(rateRef.current);
+            if (!status.playing) {
+              player.play();
+            }
+          }
+        } else if (status.playing || player.playing) {
           player.pause();
-          onStop();
-        }}
-        hitSlop={8}
-      >
-        <Ionicons name="close" size={15} color={colors.textSecondary} />
-      </Pressable>
-    </View>
-  );
-}
+        }
+      } catch {
+        // ignore
+      }
+    }, [player, shouldPlay, status.isLoaded, status.playing]);
 
-export interface VoiceoverBarProps {
-  uri: string;
-  active: boolean;
-  onActivate: () => void;
-  onDeactivate: () => void;
-  onEnded?: () => void;
-}
+    // Report playback progress updates
+    useEffect(() => {
+      if (!status.isLoaded) return;
+      const dur = Number.isFinite(status.duration) && status.duration > 0 ? status.duration : 0;
+      const cur = Number.isFinite(status.currentTime) && status.currentTime >= 0 ? status.currentTime : 0;
+      onTimeUpdateRef.current?.(cur, dur);
+    }, [status.isLoaded, status.currentTime, status.duration]);
 
-export function VoiceoverBar({ uri, active, onActivate, onDeactivate, onEnded }: VoiceoverBarProps) {
-  if (active) {
-    return <ActiveAudio uri={uri} onStop={onDeactivate} onEnded={onEnded} />;
+    // Report completion cleanly once on the rising edge of didJustFinish
+    useEffect(() => {
+      const finished = Boolean(status.didJustFinish);
+      const risingEdge = finished && !prevDidJustFinishRef.current;
+      prevDidJustFinishRef.current = finished;
+      if (risingEdge && !endedNotifiedRef.current) {
+        endedNotifiedRef.current = true;
+        try {
+          player.pause();
+        } catch {
+          // ignore
+        }
+        const dur = Number.isFinite(status.duration) && status.duration > 0 ? status.duration : status.currentTime || 0;
+        onTimeUpdateRef.current?.(dur, dur);
+        onEndedRef.current?.();
+      }
+    }, [status.didJustFinish, status.duration, status.currentTime, player]);
+
+    // Report load/playback error so video never stalls
+    useEffect(() => {
+      if (status.error && errorNotifiedRef.current !== status.error) {
+        errorNotifiedRef.current = status.error;
+        onErrorRef.current?.(status.error);
+      }
+    }, [status.error]);
+
+    return null;
   }
-
-  return (
-    <Pressable
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onActivate();
-      }}
-      style={({ pressed }) => [styles.bar, pressed && { opacity: 0.78 }]}
-    >
-      <View style={styles.btn}>
-        <Ionicons name="volume-high" size={14} color={colors.accent} />
-      </View>
-      <View style={styles.track} />
-      <Text style={styles.idleLabel}>配音</Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 6
-  },
-  barActive: {
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft
-  },
-  btn: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.full,
-    backgroundColor: colors.accentSoft,
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  btnActive: {
-    backgroundColor: colors.accent
-  },
-  track: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    overflow: "hidden"
-  },
-  fill: {
-    height: "100%",
-    backgroundColor: colors.accent
-  },
-  time: {
-    fontSize: 11,
-    color: colors.accent,
-    fontVariant: ["tabular-nums"],
-    marginRight: 2
-  },
-  idleLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textSecondary,
-    paddingRight: 6
-  }
-});
+);

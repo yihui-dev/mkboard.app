@@ -17,7 +17,7 @@ import { ByokStore, maskApiKey } from "./byok-store";
 
 export const defaultElevenLabsModelId = "eleven_v4";
 const defaultElevenLabsOutputFormat = "mp3_44100_128";
-const maxCachedSpeechFiles = 200;
+const maxCachedSpeechFiles = 2000;
 const maxSpeechAudioBytes = 25 * 1024 * 1024;
 const elevenLabsTimeoutMs = 60_000;
 

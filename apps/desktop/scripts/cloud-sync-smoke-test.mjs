@@ -4,7 +4,13 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { CloudSyncService, normalizeWorkerUrl, parseAudioShotKey } from "../src/main/cloud-sync.ts";
+import {
+  CloudSyncService,
+  detectEmbeddedAudioInVideo,
+  isSilentNarrationCue,
+  normalizeWorkerUrl,
+  parseAudioShotKey
+} from "../src/main/cloud-sync.ts";
 
 class InMemorySyncServer {
   constructor(token) {
@@ -206,6 +212,200 @@ test("CloudSyncService syncs only active shot media, posters, matched audio & El
     assert.equal(second.reusedBlobs, 4);
     assert.equal(second.revision, 2);
     assert.equal(server.uploadCalls, 4);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("CloudSyncService prioritizes linked asset > exact ElevenLabs speech (auto-synthesizing missing) > unlinked filename match, and skips silent cues", async () => {
+  const root = mkdtempSync(join(tmpdir(), "mkboard-cloud-sync-priority-"));
+  try {
+    const dataDir = join(root, "userData");
+    const assetsDir = join(root, "assets");
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(assetsDir, { recursive: true });
+
+    const staleShot1Path = join(assetsDir, "shot01.wav");
+    const staleShot2Path = join(assetsDir, "shot02.wav");
+    const linkedShot3Path = join(assetsDir, "custom-linked-voice.mp3");
+    const elCachedShot1Path = join(assetsDir, "el-shot1.mp3");
+
+    writeFileSync(staleShot1Path, Buffer.from("stale-unlinked-shot01-from-old-draft"));
+    writeFileSync(staleShot2Path, Buffer.from("stale-unlinked-shot02-from-old-draft"));
+    writeFileSync(linkedShot3Path, Buffer.from("explicitly-linked-shot3-audio"));
+    writeFileSync(elCachedShot1Path, Buffer.from("exact-elevenlabs-shot1-audio"));
+
+    const server = new InMemorySyncServer("secret-token-priority");
+    const synthCalls = [];
+    const storeAdapter = {
+      getProject: () => ({
+        project: {
+          id: "proj-priority",
+          kind: "user",
+          name: "音画对齐测试项目",
+          icon: "film",
+          templateId: "t1",
+          tasteId: "",
+          imageRatio: "9:16",
+          localPath: root,
+          createdAt: "2026-12-28T00:00:00Z",
+          updatedAt: "2026-12-28T01:00:00Z"
+        },
+        scriptHtml: "<p>script</p>",
+        imageRatio: "9:16",
+        columns: [],
+        rows: [
+          {
+            id: "shot-1",
+            shot: "1",
+            scene: "B-ROLL",
+            duration: "8",
+            content: "第一镜最新脚本台词",
+            note: "",
+            imageAssetIds: [],
+            customValues: {}
+          },
+          {
+            id: "shot-2",
+            shot: "2",
+            scene: "B-ROLL",
+            duration: "6",
+            content: "第二镜尚未缓存的台词",
+            note: "",
+            imageAssetIds: [],
+            customValues: {}
+          },
+          {
+            id: "shot-3",
+            shot: "3",
+            scene: "A-ROLL",
+            duration: "5",
+            content: "第三镜绑定了自定义录音",
+            note: "",
+            imageAssetIds: [],
+            customValues: {}
+          },
+          {
+            id: "shot-4",
+            shot: "4",
+            scene: "B-ROLL",
+            duration: "7",
+            content: "〔停口播 7 秒〕伦敦街头拦车，听原声对话",
+            note: "",
+            imageAssetIds: [],
+            customValues: {}
+          }
+        ],
+        assets: [
+          { id: "a-stale-1", name: "shot01.wav", kind: "audio", sizeLabel: "1KB", localPath: staleShot1Path, indexedPath: "", previewUrl: "", linkedShot: "", linkedShotId: null, importedAt: "2026-12-19T00:00:00Z" },
+          { id: "a-stale-2", name: "shot02.wav", kind: "audio", sizeLabel: "1KB", localPath: staleShot2Path, indexedPath: "", previewUrl: "", linkedShot: "", linkedShotId: null, importedAt: "2026-12-19T00:00:00Z" },
+          { id: "a-linked-3", name: "custom-linked-voice.mp3", kind: "audio", sizeLabel: "1KB", localPath: linkedShot3Path, indexedPath: "", previewUrl: "", linkedShot: "3", linkedShotId: "shot-3", importedAt: "2026-12-28T00:00:00Z" }
+        ],
+        storyboardSkill: null,
+        taste: null,
+        agentConversations: [],
+        activeAgentConversationId: "",
+        agentMessages: []
+      }),
+      resolveAssetPreviewPath: (id) =>
+        ({
+          "a-stale-1": staleShot1Path,
+          "a-stale-2": staleShot2Path,
+          "a-linked-3": linkedShot3Path
+        })[id] || null,
+      resolveAssetPosterPath: () => null,
+      resolveProjectCoverPath: () => null
+    };
+
+    const speechAdapter = {
+      getCachedSpeechFilePath: (voiceId, text) =>
+        voiceId === "voice-yihui" && text === "第一镜最新脚本台词" ? elCachedShot1Path : null,
+      synthesizeSpeechAudio: async ({ voiceId, text }) => {
+        synthCalls.push({ voiceId, text });
+        return {
+          ok: true,
+          audio: Buffer.from(`synthesized:${voiceId}:${text}`),
+          contentType: "audio/mpeg",
+          cached: false
+        };
+      }
+    };
+
+    const service = new CloudSyncService({
+      dataDir,
+      store: storeAdapter,
+      speech: speechAdapter,
+      getDefaultSpeechVoiceId: () => "voice-yihui",
+      fetchImpl: server.fetch,
+      env: {}
+    });
+
+    service.saveConfig({ workerUrl: "https://sync.test.workers.dev", syncToken: "secret-token-priority" });
+    const res = await service.syncProject("proj-priority");
+    assert.equal(res.ok, true);
+
+    const manifest = server.manifests.get("proj-priority");
+    // Shot 1: exact ElevenLabs cache wins over stale unlinked shot01.wav!
+    assert.equal(manifest.shots[0].audio.source, "elevenlabs-cache");
+    assert.equal(manifest.shots[0].audio.fileName, "voiceover-shot-1.mp3");
+    // Shot 2: missing cache gets auto-synthesized and beats stale unlinked shot02.wav!
+    assert.equal(manifest.shots[1].audio.source, "elevenlabs-cache");
+    assert.equal(manifest.shots[1].audio.fileName, "voiceover-shot-2.mp3");
+    assert.deepEqual(synthCalls, [{ voiceId: "voice-yihui", text: "第二镜尚未缓存的台词" }]);
+    // Shot 3: explicitly linked asset wins over ElevenLabs!
+    assert.equal(manifest.shots[2].audio.source, "project-asset");
+    assert.equal(manifest.shots[2].audio.fileName, "custom-linked-voice.mp3");
+    // Shot 4: silent narration cue skips TTS so embedded footage audio plays!
+    assert.equal(manifest.shots[3].audio, null);
+    assert.equal(isSilentNarrationCue("〔停口播 7 秒〕伦敦街头拦车"), true);
+    assert.equal(isSilentNarrationCue("正常口播内容"), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("detectEmbeddedAudioInVideo detects MP4 moov/soun audio tracks without external binaries", () => {
+  const root = mkdtempSync(join(tmpdir(), "mkboard-mp4-probe-"));
+  try {
+    const makeBox = (type, payload) => {
+      const buf = Buffer.alloc(8 + payload.byteLength);
+      buf.writeUInt32BE(buf.byteLength, 0);
+      buf.write(type, 4, 4, "latin1");
+      payload.copy(buf, 8);
+      return buf;
+    };
+    const makeHdlr = (handlerType) => {
+      const payload = Buffer.alloc(16);
+      payload.write(handlerType, 8, 4, "latin1");
+      return makeBox("hdlr", payload);
+    };
+    const videoOnlyMp4 = join(root, "silent-broll.mp4");
+    const withAudioMp4 = join(root, "street-clip.mp4");
+    writeFileSync(
+      videoOnlyMp4,
+      Buffer.concat([
+        makeBox("ftyp", Buffer.from("isom")),
+        makeBox("mdat", Buffer.alloc(32)),
+        makeBox("moov", makeBox("trak", makeBox("mdia", makeHdlr("vide"))))
+      ])
+    );
+    writeFileSync(
+      withAudioMp4,
+      Buffer.concat([
+        makeBox("ftyp", Buffer.from("isom")),
+        makeBox("mdat", Buffer.alloc(32)),
+        makeBox(
+          "moov",
+          Buffer.concat([
+            makeBox("trak", makeBox("mdia", makeHdlr("vide"))),
+            makeBox("trak", makeBox("mdia", makeHdlr("soun")))
+          ])
+        )
+      ])
+    );
+    assert.equal(detectEmbeddedAudioInVideo(videoOnlyMp4, "silent-broll.mp4"), false);
+    assert.equal(detectEmbeddedAudioInVideo(withAudioMp4, "street-clip.mp4"), true);
+    assert.equal(detectEmbeddedAudioInVideo("", "clip-含配音.mp4"), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

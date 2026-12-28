@@ -2,7 +2,7 @@
   "expo": {
     "name": "MkBoard",
     "slug": "mkboard-mobile",
-    "version": "0.3.3",
+    "version": "0.3.7",
     "scheme": "mkboard-sync",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.mkboard.mobile",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Allow MkBoard to scan the desktop sync QR code. / 允许 MkBoard 使用相机扫描桌面端同步二维码。"
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "app.mkboard.mobile",
-      "versionCode": 3,
+      "versionCode": 4,
       "backgroundColor": "#111317",
       "adaptiveIcon": {
         "backgroundColor": "#111318",

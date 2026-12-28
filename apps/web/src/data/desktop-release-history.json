@@ -1,10 +1,48 @@
 {
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "currentVersions": {
-    "production": "0.3.6",
-    "dev": "0.3.6"
+    "production": "0.3.7",
+    "dev": "0.3.7"
   },
   "releases": [
+    {
+      "version": "0.3.7",
+      "date": "2026-12-29",
+      "title": {
+        "zh": "安卓端音画精确同步、自动连播与暂停播控全面升级",
+        "en": "Android A/V Sync Accuracy, Auto-Play & Pause Controls Overhaul"
+      },
+      "summary": {
+        "zh": "修复桌面端云同步时旧未绑定音频错配镜头及缺失配音的问题，自动按台词补全 ElevenLabs 配音并识别视频原声音轨；全面重构安卓端播放器，实现画面与配音同起同停、双完成自动连播、点击即暂停、统一进度条拖动、5 档倍速与全屏剧场模式。",
+        "en": "Fixed desktop cloud sync audio-to-shot mismatches by prioritizing linked assets and exact ElevenLabs voiceover synthesis with MP4 embedded-audio detection; rebuilt the Android player with lockstep A/V playback, strict pause, unified scrubbing, 0.75x–2x speed, swipe navigation, and theater mode."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh": "更新亮点",
+            "en": "Highlights"
+          },
+          "items": [
+            {
+              "zh": "桌面端云同步音频匹配优先级改为「显式绑定音频 > 当前台词精确 ElevenLabs 配音（缺失自动补全并缓存）> 旧文件名兜底」，彻底避免历史未绑定音频错配到分镜",
+              "en": "Desktop cloud sync now prioritizes explicitly linked audio, then exact ElevenLabs speech for each shot's current script (auto-synthesizing missing clips), preventing stale unlinked files from hijacking shots"
+            },
+            {
+              "zh": "新增 MP4 原声音轨快速探测并自动识别「停口播」镜头，让含原声的实拍 B-Roll 正常播放现场声，不叠加错误配音",
+              "en": "Added fast MP4 embedded-audio detection and silent-narration cue recognition so footage with real ambient audio plays cleanly without unwanted TTS overlay"
+            },
+            {
+              "zh": "安卓端彻底重构音画同步引擎：视频与配音锁步同时启播（带配音时画面自动静音，无配音时播放原声），等画面与配音都播完再切下一镜",
+              "en": "Rebuilt the Android player for lockstep video + narration start (auto-muting video during narration and unmuting video-only shots) and dual-completion auto-advance"
+            },
+            {
+              "zh": "全面升级安卓审片交互：进项目自动开播、点画面或主按钮立即暂停并停止连播、支持统一进度条拖动、左右滑切镜、0.75x–2x 音画同步倍速、独立连播开关与全屏剧场模式",
+              "en": "Upgraded Android review UX with auto-play on open, strict tap-to-pause, unified timeline scrubber, swipe left/right navigation, 0.75x–2x synced speed, dedicated auto-advance toggle, and fullscreen theater mode"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.3.6",
       "date": "2026-12-28",
