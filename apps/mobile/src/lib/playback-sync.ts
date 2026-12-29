@@ -12,6 +12,7 @@ export interface ShotPlaybackPlan {
 }
 
 export interface ShotStreamState {
+  shotKey: string;
   videoReady: boolean;
   audioReady: boolean;
   videoEnded: boolean;
@@ -27,6 +28,7 @@ export interface ShotStreamState {
 }
 
 export const INITIAL_SHOT_STREAM_STATE: ShotStreamState = {
+  shotKey: "",
   videoReady: false,
   audioReady: false,
   videoEnded: false,
@@ -40,6 +42,30 @@ export const INITIAL_SHOT_STREAM_STATE: ShotStreamState = {
   timedCardElapsedMs: 0,
   timedCardDurationMs: 4000
 };
+
+export function createInitialShotStreamState(shotKey: string, timedCardDurationMs = 4000): ShotStreamState {
+  return {
+    ...INITIAL_SHOT_STREAM_STATE,
+    shotKey,
+    timedCardDurationMs
+  };
+}
+
+/**
+ * Prevents stale completion/time state from the previous shot from ever leaking into the newly
+ * selected shot during the first render before effects flush (which previously caused auto-play
+ * to skip directly to the shot after next).
+ */
+export function resolveActiveShotStreamState(
+  state: ShotStreamState,
+  activeShotKey: string,
+  fallbackDurationMs = 4000
+): ShotStreamState {
+  if (state.shotKey === activeShotKey) {
+    return state;
+  }
+  return createInitialShotStreamState(activeShotKey, fallbackDurationMs);
+}
 
 const END_TOLERANCE_SECONDS = 0.12;
 const FALLBACK_MIN_SECONDS = 2.5;

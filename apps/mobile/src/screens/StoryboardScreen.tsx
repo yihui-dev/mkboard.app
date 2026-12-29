@@ -27,10 +27,12 @@ import {
   PLAYBACK_RATES,
   computeCombinedTimeline,
   computeSeekTargets,
+  createInitialShotStreamState,
   fitMediaBox,
   formatClockSeconds,
   formatPlaybackRateLabel,
   isShotPlaybackComplete,
+  resolveActiveShotStreamState,
   resolveFallbackShotDurationMs,
   resolveResumeAction,
   resolveShotPlaybackPlan,
@@ -51,6 +53,12 @@ interface StoryboardScreenProps {
 
 const STREAM_READY_TIMEOUT_MS = 4000;
 const TIMED_CARD_TICK_MS = 100;
+
+function buildShotKey(shot: SyncedShot | null, shotIndex = 0, mediaIndex = 0): string {
+  if (!shot) return "empty";
+  const media = shot.media[mediaIndex] ?? shot.media[0] ?? null;
+  return `${shotIndex}:${shot.id}:${media?.hash ?? "nomedia"}:${shot.audio?.hash ?? "noaudio"}`;
+}
 
 export function StoryboardScreen({ connection, project, onBack }: StoryboardScreenProps) {
   const { width, height } = useWindowDimensions();
@@ -159,19 +167,28 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   );
 
   // Unique identity for the currently mounted shot + media + audio combination
-  const activeShotKey = activeShot
-    ? `${activeShot.id}:${activeMedia?.hash ?? "nomedia"}:${activeShot.audio?.hash ?? "noaudio"}`
-    : "empty";
+  const activeShotKey = buildShotKey(activeShot, safeIndex, safeMediaIdx);
+  const fallbackDurationMs = resolveFallbackShotDurationMs(activeShot?.duration, playbackRate);
 
-  // Reset per-shot stream state whenever the active shot/media changes
+  const activeShotKeyRef = useRef(activeShotKey);
+  activeShotKeyRef.current = activeShotKey;
+  const fallbackDurationMsRef = useRef(fallbackDurationMs);
+  fallbackDurationMsRef.current = fallbackDurationMs;
+
+  // Always read shot-isolated stream state so stale flags from the previous shot can NEVER skip the next shot
+  const activeStreamState = useMemo(
+    () => resolveActiveShotStreamState(streamState, activeShotKey, fallbackDurationMs),
+    [streamState, activeShotKey, fallbackDurationMs]
+  );
+
+  // Sync per-shot stream state cleanly whenever the active shot/media changes
   useEffect(() => {
     completionHandledShotKeyRef.current = null;
     setReadyWaitTimedOut(false);
     setScriptExpanded(false);
-    setStreamState({
-      ...INITIAL_SHOT_STREAM_STATE,
-      timedCardDurationMs: resolveFallbackShotDurationMs(activeShot?.duration, playbackRate)
-    });
+    setStreamState((prev) =>
+      prev.shotKey === activeShotKey ? prev : createInitialShotStreamState(activeShotKey, fallbackDurationMs)
+    );
   }, [activeShotKey]);
 
   // Recalculate timed-card duration when playback speed changes on a timed-card shot
@@ -179,6 +196,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
     if (plan.mode !== "timed-card") return;
     const nextDurationMs = resolveFallbackShotDurationMs(activeShot?.duration, playbackRate);
     setStreamState((prev) => {
+      if (prev.shotKey !== activeShotKey) return prev;
       const ratio = prev.timedCardDurationMs > 0 ? prev.timedCardElapsedMs / prev.timedCardDurationMs : 0;
       return {
         ...prev,
@@ -186,7 +204,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         timedCardElapsedMs: Math.min(nextDurationMs, Math.round(nextDurationMs * ratio))
       };
     });
-  }, [plan.mode, activeShot?.duration, playbackRate]);
+  }, [plan.mode, activeShot?.duration, playbackRate, activeShotKey]);
 
   // Prefetch next shot's thumbnail/image so transitions feel instant
   useEffect(() => {
@@ -203,7 +221,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   // Safety timeout: if one stream takes >4s to buffer while the other is ready, don't hang forever
   useEffect(() => {
     if (!isPlaying || plan.mode === "timed-card") return;
-    if (shouldStreamsStartTogether(plan, streamState, false)) return;
+    if (shouldStreamsStartTogether(plan, activeStreamState, false)) return;
     const timer = setTimeout(() => {
       setReadyWaitTimedOut(true);
     }, STREAM_READY_TIMEOUT_MS);
@@ -211,30 +229,32 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   }, [
     isPlaying,
     plan,
-    streamState.videoReady,
-    streamState.audioReady,
-    streamState.videoFailed,
-    streamState.audioFailed,
+    activeStreamState.videoReady,
+    activeStreamState.audioReady,
+    activeStreamState.videoFailed,
+    activeStreamState.audioFailed,
     activeShotKey
   ]);
 
-  const streamsReadyToRun = shouldStreamsStartTogether(plan, streamState, readyWaitTimedOut);
+  const streamsReadyToRun = shouldStreamsStartTogether(plan, activeStreamState, readyWaitTimedOut);
   const isBuffering =
-    isPlaying && plan.mode !== "timed-card" && !streamsReadyToRun && !isShotPlaybackComplete(plan, streamState);
+    isPlaying && plan.mode !== "timed-card" && !streamsReadyToRun && !isShotPlaybackComplete(plan, activeStreamState);
 
   const videoShouldPlay =
-    isPlaying && streamsReadyToRun && plan.requiresVideo && !streamState.videoEnded && !streamState.videoFailed;
+    isPlaying && streamsReadyToRun && plan.requiresVideo && !activeStreamState.videoEnded && !activeStreamState.videoFailed;
   const audioShouldPlay =
-    isPlaying && streamsReadyToRun && plan.requiresAudio && !streamState.audioEnded && !streamState.audioFailed;
+    isPlaying && streamsReadyToRun && plan.requiresAudio && !activeStreamState.audioEnded && !activeStreamState.audioFailed;
 
   // Mute video whenever separate narration audio is actively providing the voiceover
-  const effectiveVideoMuted = plan.videoMuted && !streamState.audioFailed;
+  const effectiveVideoMuted = plan.videoMuted && !activeStreamState.audioFailed;
 
   // Timed-card (image-only or text-only shot without video/audio) progression loop
   useEffect(() => {
     if (!isPlaying || plan.mode !== "timed-card" || !activeShot) return;
+    const currentKey = activeShotKey;
     const timer = setInterval(() => {
       setStreamState((prev) => {
+        if (prev.shotKey !== currentKey) return prev;
         if (prev.timedCardElapsedMs >= prev.timedCardDurationMs) return prev;
         return {
           ...prev,
@@ -243,23 +263,30 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
       });
     }, TIMED_CARD_TICK_MS);
     return () => clearInterval(timer);
-  }, [isPlaying, plan.mode, activeShot?.id]);
+  }, [isPlaying, plan.mode, activeShot?.id, activeShotKey]);
 
   const selectShot = useCallback(
     (nextIdx: number, playImmediately: boolean) => {
       if (shots.length === 0) return;
       const bounded = Math.max(0, Math.min(shots.length - 1, nextIdx));
+      const targetShot = shots[bounded] ?? null;
+      const nextKey = buildShotKey(targetShot, bounded, 0);
+      const nextFallbackMs = resolveFallbackShotDurationMs(targetShot?.duration, playbackRate);
+
       if (bounded === safeIndex) {
         if (playImmediately) {
           completionHandledShotKeyRef.current = null;
-          setStreamState((prev) => ({
-            ...prev,
-            videoEnded: false,
-            audioEnded: false,
-            videoCurrentTime: 0,
-            audioCurrentTime: 0,
-            timedCardElapsedMs: 0
-          }));
+          setStreamState((prev) => {
+            const base = prev.shotKey === activeShotKey ? prev : createInitialShotStreamState(activeShotKey, nextFallbackMs);
+            return {
+              ...base,
+              videoEnded: false,
+              audioEnded: false,
+              videoCurrentTime: 0,
+              audioCurrentTime: 0,
+              timedCardElapsedMs: 0
+            };
+          });
           videoRef.current?.restart(true);
           audioRef.current?.restart(true);
           setIsPlaying(true);
@@ -268,6 +295,10 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
       }
       void Haptics.selectionAsync();
       setSpeedMenuOpen(false);
+      setReadyWaitTimedOut(false);
+      setScriptExpanded(false);
+      // Synchronously reset streamState to the next shotKey in the same React batch so shot N's ended flags can NEVER bleed into shot N+1
+      setStreamState(createInitialShotStreamState(nextKey, nextFallbackMs));
       setSelectedIndex(bounded);
       setMediaIdx(0);
       setIsPlaying(playImmediately);
@@ -291,11 +322,14 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         // ignore if horizontal filmstrip not measured yet
       }
     },
-    [shots.length, safeIndex]
+    [shots, safeIndex, activeShotKey, playbackRate]
   );
 
-  // Dual-completion gate: advance ONLY when ALL active streams of the shot finish AND isPlaying is still true
-  const shotComplete = activeShot !== null && isShotPlaybackComplete(plan, streamState);
+  // Dual-completion gate: advance ONLY when streamState matches activeShotKey AND ALL active streams finished AND isPlaying is true
+  const shotComplete =
+    activeShot !== null &&
+    streamState.shotKey === activeShotKey &&
+    isShotPlaybackComplete(plan, activeStreamState);
   useEffect(() => {
     if (!shotComplete || !activeShot) return;
     if (completionHandledShotKeyRef.current === activeShotKey) return;
@@ -325,18 +359,21 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     completionHandledShotKeyRef.current = null;
     setSpeedMenuOpen(false);
-    setStreamState((prev) => ({
-      ...prev,
-      videoEnded: false,
-      audioEnded: false,
-      videoCurrentTime: 0,
-      audioCurrentTime: 0,
-      timedCardElapsedMs: 0
-    }));
+    setStreamState((prev) => {
+      const base = prev.shotKey === activeShotKey ? prev : createInitialShotStreamState(activeShotKey, fallbackDurationMs);
+      return {
+        ...base,
+        videoEnded: false,
+        audioEnded: false,
+        videoCurrentTime: 0,
+        audioCurrentTime: 0,
+        timedCardElapsedMs: 0
+      };
+    });
     videoRef.current?.restart(true);
     audioRef.current?.restart(true);
     setIsPlaying(true);
-  }, [activeShot]);
+  }, [activeShot, activeShotKey, fallbackDurationMs]);
 
   const togglePlayPause = useCallback(() => {
     if (!activeShot) return;
@@ -348,17 +385,20 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
       return;
     }
 
-    const action = resolveResumeAction(plan, streamState);
+    const action = resolveResumeAction(plan, activeStreamState);
     if (action.restartFromZero) {
       completionHandledShotKeyRef.current = null;
-      setStreamState((prev) => ({
-        ...prev,
-        videoEnded: false,
-        audioEnded: false,
-        videoCurrentTime: 0,
-        audioCurrentTime: 0,
-        timedCardElapsedMs: 0
-      }));
+      setStreamState((prev) => {
+        const base = prev.shotKey === activeShotKey ? prev : createInitialShotStreamState(activeShotKey, fallbackDurationMs);
+        return {
+          ...base,
+          videoEnded: false,
+          audioEnded: false,
+          videoCurrentTime: 0,
+          audioCurrentTime: 0,
+          timedCardElapsedMs: 0
+        };
+      });
       if (action.playVideo) videoRef.current?.restart(true);
       if (action.playAudio) audioRef.current?.restart(true);
       setIsPlaying(true);
@@ -368,7 +408,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
     setIsPlaying(true);
     if (action.playVideo && streamsReadyToRun) videoRef.current?.play();
     if (action.playAudio && streamsReadyToRun) audioRef.current?.play();
-  }, [activeShot, isPlaying, pausePlayback, plan, streamState, streamsReadyToRun]);
+  }, [activeShot, activeShotKey, fallbackDurationMs, isPlaying, pausePlayback, plan, activeStreamState, streamsReadyToRun]);
 
   const handleToggleAutoAdvance = useCallback(() => {
     void Haptics.selectionAsync();
@@ -387,14 +427,14 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   }, []);
 
   // Combined timeline + unified seeking across video & audio
-  const timeline = useMemo(() => computeCombinedTimeline(plan, streamState), [plan, streamState]);
+  const timeline = useMemo(() => computeCombinedTimeline(plan, activeStreamState), [plan, activeStreamState]);
 
   const handleScrubPress = useCallback(
     (event: GestureResponderEvent) => {
       if (!activeShot || scrubberWidth <= 0 || timeline.durationSec <= 0) return;
       const ratio = Math.min(1, Math.max(0, event.nativeEvent.locationX / scrubberWidth));
       const targetSec = ratio * timeline.durationSec;
-      const targets = computeSeekTargets(plan, streamState, targetSec);
+      const targets = computeSeekTargets(plan, activeStreamState, targetSec);
 
       completionHandledShotKeyRef.current = null;
       void Haptics.selectionAsync();
@@ -408,16 +448,19 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         if (targets.audioEnded) audioRef.current?.pause();
       }
 
-      setStreamState((prev) => ({
-        ...prev,
-        videoEnded: targets.videoEnded,
-        audioEnded: targets.audioEnded,
-        videoCurrentTime: targets.videoSeekSec ?? prev.videoCurrentTime,
-        audioCurrentTime: targets.audioSeekSec ?? prev.audioCurrentTime,
-        timedCardElapsedMs: targets.timedCardElapsedMs
-      }));
+      setStreamState((prev) => {
+        const base = prev.shotKey === activeShotKey ? prev : createInitialShotStreamState(activeShotKey, fallbackDurationMs);
+        return {
+          ...base,
+          videoEnded: targets.videoEnded,
+          audioEnded: targets.audioEnded,
+          videoCurrentTime: targets.videoSeekSec ?? base.videoCurrentTime,
+          audioCurrentTime: targets.audioSeekSec ?? base.audioCurrentTime,
+          timedCardElapsedMs: targets.timedCardElapsedMs
+        };
+      });
     },
-    [activeShot, scrubberWidth, timeline.durationSec, plan, streamState]
+    [activeShot, activeShotKey, fallbackDurationMs, scrubberWidth, timeline.durationSec, plan, activeStreamState]
   );
 
   // Horizontal swipe on stage switches previous / next shot naturally
@@ -446,61 +489,100 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
     []
   );
 
-  // Video & Audio event callbacks
-  const handleVideoReady = useCallback((durationSeconds: number) => {
-    setStreamState((prev) => ({
-      ...prev,
-      videoReady: true,
-      videoDuration: durationSeconds > 0 ? durationSeconds : prev.videoDuration
-    }));
-  }, []);
+  // Shot-scoped Video & Audio event callbacks: strictly drop any late event from a previous shot!
+  const updateShotStream = useCallback(
+    (forShotKey: string, updater: (base: ShotStreamState) => ShotStreamState) => {
+      if (activeShotKeyRef.current !== forShotKey) return;
+      setStreamState((prev) => {
+        if (activeShotKeyRef.current !== forShotKey) return prev;
+        const base =
+          prev.shotKey === forShotKey
+            ? prev
+            : createInitialShotStreamState(forShotKey, fallbackDurationMsRef.current);
+        return updater(base);
+      });
+    },
+    []
+  );
 
-  const handleVideoTimeUpdate = useCallback((currentTime: number, durationSeconds: number) => {
-    setStreamState((prev) => ({
-      ...prev,
-      videoCurrentTime: currentTime,
-      videoDuration: durationSeconds > 0 ? durationSeconds : prev.videoDuration
-    }));
-  }, []);
+  const handleVideoReady = useCallback(
+    (forShotKey: string, durationSeconds: number) => {
+      updateShotStream(forShotKey, (base) => ({
+        ...base,
+        videoReady: true,
+        videoDuration: durationSeconds > 0 ? durationSeconds : base.videoDuration
+      }));
+    },
+    [updateShotStream]
+  );
 
-  const handleVideoEnded = useCallback(() => {
-    setStreamState((prev) => ({ ...prev, videoEnded: true }));
-  }, []);
+  const handleVideoTimeUpdate = useCallback(
+    (forShotKey: string, currentTime: number, durationSeconds: number) => {
+      updateShotStream(forShotKey, (base) => ({
+        ...base,
+        videoCurrentTime: currentTime,
+        videoDuration: durationSeconds > 0 ? durationSeconds : base.videoDuration
+      }));
+    },
+    [updateShotStream]
+  );
 
-  const handleVideoError = useCallback(() => {
-    setStreamState((prev) => ({ ...prev, videoFailed: true, videoReady: true }));
-  }, []);
+  const handleVideoEnded = useCallback(
+    (forShotKey: string) => {
+      updateShotStream(forShotKey, (base) => ({ ...base, videoEnded: true }));
+    },
+    [updateShotStream]
+  );
 
-  const handleAudioReady = useCallback((durationSeconds: number) => {
-    setStreamState((prev) => ({
-      ...prev,
-      audioReady: true,
-      audioDuration: durationSeconds > 0 ? durationSeconds : prev.audioDuration
-    }));
-  }, []);
+  const handleVideoError = useCallback(
+    (forShotKey: string) => {
+      updateShotStream(forShotKey, (base) => ({ ...base, videoFailed: true, videoReady: true }));
+    },
+    [updateShotStream]
+  );
 
-  const handleAudioTimeUpdate = useCallback((currentTime: number, durationSeconds: number) => {
-    setStreamState((prev) => ({
-      ...prev,
-      audioCurrentTime: currentTime,
-      audioDuration: durationSeconds > 0 ? durationSeconds : prev.audioDuration
-    }));
-  }, []);
+  const handleAudioReady = useCallback(
+    (forShotKey: string, durationSeconds: number) => {
+      updateShotStream(forShotKey, (base) => ({
+        ...base,
+        audioReady: true,
+        audioDuration: durationSeconds > 0 ? durationSeconds : base.audioDuration
+      }));
+    },
+    [updateShotStream]
+  );
 
-  const handleAudioEnded = useCallback(() => {
-    setStreamState((prev) => ({ ...prev, audioEnded: true }));
-  }, []);
+  const handleAudioTimeUpdate = useCallback(
+    (forShotKey: string, currentTime: number, durationSeconds: number) => {
+      updateShotStream(forShotKey, (base) => ({
+        ...base,
+        audioCurrentTime: currentTime,
+        audioDuration: durationSeconds > 0 ? durationSeconds : base.audioDuration
+      }));
+    },
+    [updateShotStream]
+  );
 
-  const handleAudioError = useCallback(() => {
-    setStreamState((prev) => ({ ...prev, audioFailed: true, audioReady: true }));
-  }, []);
+  const handleAudioEnded = useCallback(
+    (forShotKey: string) => {
+      updateShotStream(forShotKey, (base) => ({ ...base, audioEnded: true }));
+    },
+    [updateShotStream]
+  );
+
+  const handleAudioError = useCallback(
+    (forShotKey: string) => {
+      updateShotStream(forShotKey, (base) => ({ ...base, audioFailed: true, audioReady: true }));
+    },
+    [updateShotStream]
+  );
 
   const modeBadgeLabel = useMemo(() => {
-    if (plan.mode === "video+audio") return streamState.audioFailed ? "原声视频" : "音画同步";
+    if (plan.mode === "video+audio") return activeStreamState.audioFailed ? "原声视频" : "音画同步";
     if (plan.mode === "video-only") return activeMedia?.hasEmbeddedAudio ? "原声视频" : "无声画面";
     if (plan.mode === "audio-only") return "配音朗读";
     return "画面停留";
-  }, [plan.mode, streamState.audioFailed, activeMedia?.hasEmbeddedAudio]);
+  }, [plan.mode, activeStreamState.audioFailed, activeMedia?.hasEmbeddedAudio]);
 
   function renderShotRow({ item, index }: { item: SyncedShot; index: number }) {
     const selected = index === safeIndex;
@@ -615,15 +697,15 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         {/* Synced Headless Audio Track (mounts whenever active shot has narration audio) */}
         {hasAudio && audioUrl ? (
           <SyncedAudioController
-            key={`${activeShot.id}-${activeShot.audio?.hash}`}
+            key={`audio-${activeShotKey}`}
             ref={audioRef}
             uri={audioUrl}
             shouldPlay={audioShouldPlay}
             playbackRate={playbackRate}
-            onReady={handleAudioReady}
-            onTimeUpdate={handleAudioTimeUpdate}
-            onEnded={handleAudioEnded}
-            onError={handleAudioError}
+            onReady={(durSec) => handleAudioReady(activeShotKey, durSec)}
+            onTimeUpdate={(cur, durSec) => handleAudioTimeUpdate(activeShotKey, cur, durSec)}
+            onEnded={() => handleAudioEnded(activeShotKey)}
+            onError={() => handleAudioError(activeShotKey)}
           />
         ) : null}
 
@@ -650,17 +732,17 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
             >
               {activeMedia.kind === "video" ? (
                 <InlineVideoPlayer
-                  key={`${activeShot.id}-${activeMedia.hash}`}
+                  key={`video-${activeShotKey}`}
                   ref={videoRef}
                   uri={mediaUrl}
                   posterUrl={posterUrl}
                   shouldPlay={videoShouldPlay}
                   muted={effectiveVideoMuted}
                   playbackRate={playbackRate}
-                  onReady={handleVideoReady}
-                  onTimeUpdate={handleVideoTimeUpdate}
-                  onEnded={handleVideoEnded}
-                  onError={handleVideoError}
+                  onReady={(durSec) => handleVideoReady(activeShotKey, durSec)}
+                  onTimeUpdate={(cur, durSec) => handleVideoTimeUpdate(activeShotKey, cur, durSec)}
+                  onEnded={() => handleVideoEnded(activeShotKey)}
+                  onError={() => handleVideoError(activeShotKey)}
                 />
               ) : (
                 <Image source={{ uri: mediaUrl }} style={styles.fillImg} contentFit="contain" transition={120} />
@@ -751,6 +833,8 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
                 key={m.hash + idx}
                 onPress={() => {
                   void Haptics.selectionAsync();
+                  completionHandledShotKeyRef.current = null;
+                  setStreamState(createInitialShotStreamState(buildShotKey(activeShot, safeIndex, idx), fallbackDurationMs));
                   setMediaIdx(idx);
                 }}
                 style={[styles.dotPill, idx === safeMediaIdx && styles.dotPillActive]}

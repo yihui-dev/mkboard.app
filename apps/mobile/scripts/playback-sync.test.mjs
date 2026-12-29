@@ -4,6 +4,7 @@ import {
   INITIAL_SHOT_STREAM_STATE,
   computeCombinedTimeline,
   computeSeekTargets,
+  createInitialShotStreamState,
   fitMediaBox,
   formatClockSeconds,
   formatPlaybackRateLabel,
@@ -11,6 +12,7 @@ import {
   nextPlaybackRate,
   normalizePlaybackRate,
   parseShotDurationSeconds,
+  resolveActiveShotStreamState,
   resolveFallbackShotDurationMs,
   resolveResumeAction,
   resolveShotPlaybackPlan,
@@ -150,4 +152,30 @@ test("fitMediaBox maximizes vertical (9:16) and landscape (16:9) players inside 
   assert.deepEqual(fitMediaBox(560, 410, 16 / 9), { width: 560, height: 315 });
   // Invalid dimensions safely return null
   assert.equal(fitMediaBox(0, 400, 9 / 16), null);
+});
+
+test("resolveActiveShotStreamState isolates shot transitions so stale completion flags never skip the next shot", () => {
+  const plan = resolveShotPlaybackPlan({ hasVideo: true, hasAudio: true });
+  // Shot 0 finishes completely
+  const completedShot0 = {
+    ...createInitialShotStreamState("shot-0:v0:a0", 5000),
+    videoReady: true,
+    audioReady: true,
+    videoEnded: true,
+    audioEnded: true,
+    videoCurrentTime: 10,
+    videoDuration: 10,
+    audioCurrentTime: 10,
+    audioDuration: 10
+  };
+  assert.equal(isShotPlaybackComplete(plan, completedShot0), true);
+
+  // Immediately on render for Shot 1 (before useEffect resets state), active state MUST NOT inherit Shot 0's ended flags!
+  const effectiveShot1 = resolveActiveShotStreamState(completedShot0, "shot-1:v1:a1", 6000);
+  assert.equal(effectiveShot1.shotKey, "shot-1:v1:a1");
+  assert.equal(effectiveShot1.videoEnded, false);
+  assert.equal(effectiveShot1.audioEnded, false);
+  assert.equal(effectiveShot1.videoCurrentTime, 0);
+  assert.equal(effectiveShot1.audioCurrentTime, 0);
+  assert.equal(isShotPlaybackComplete(plan, effectiveShot1), false);
 });

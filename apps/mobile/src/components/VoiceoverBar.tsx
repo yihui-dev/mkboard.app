@@ -158,6 +158,7 @@ export const SyncedAudioController = forwardRef<SyncedAudioHandle, SyncedAudioCo
 
     // Report completion cleanly once on the rising edge of didJustFinish
     useEffect(() => {
+      if (!status.isLoaded) return;
       const finished = Boolean(status.didJustFinish);
       const risingEdge = finished && !prevDidJustFinishRef.current;
       prevDidJustFinishRef.current = finished;
@@ -172,7 +173,7 @@ export const SyncedAudioController = forwardRef<SyncedAudioHandle, SyncedAudioCo
         onTimeUpdateRef.current?.(dur, dur);
         onEndedRef.current?.();
       }
-    }, [status.didJustFinish, status.duration, status.currentTime, player]);
+    }, [status.isLoaded, status.didJustFinish, status.duration, status.currentTime, player]);
 
     // Report load/playback error so video never stalls
     useEffect(() => {
