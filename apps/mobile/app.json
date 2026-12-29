@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.mkboard.mobile",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Allow MkBoard to scan the desktop sync QR code. / 允许 MkBoard 使用相机扫描桌面端同步二维码。"
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "app.mkboard.mobile",
-      "versionCode": 4,
+      "versionCode": 5,
       "backgroundColor": "#111317",
       "adaptiveIcon": {
         "backgroundColor": "#111318",

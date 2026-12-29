@@ -4,6 +4,7 @@ import {
   INITIAL_SHOT_STREAM_STATE,
   computeCombinedTimeline,
   computeSeekTargets,
+  fitMediaBox,
   formatClockSeconds,
   formatPlaybackRateLabel,
   isShotPlaybackComplete,
@@ -136,4 +137,17 @@ test("playback rate helpers and shot duration parsing work cleanly", () => {
   assert.equal(parseShotDurationSeconds("1:05"), 65);
   assert.equal(resolveFallbackShotDurationMs("6", 1.5), 4000);
   assert.equal(resolveFallbackShotDurationMs("", 2), 2000);
+});
+
+test("fitMediaBox maximizes vertical (9:16) and landscape (16:9) players inside available container bounds", () => {
+  // 9:16 vertical video inside wide foldable right column (560 x 410) -> fills full 410 height
+  assert.deepEqual(fitMediaBox(560, 410, 9 / 16), { width: 230, height: 410 });
+  // 9:16 vertical video inside portrait phone stage (374 x 560) -> fills full 560 height (315 x 560)
+  assert.deepEqual(fitMediaBox(374, 560, 9 / 16), { width: 315, height: 560 });
+  // 16:9 horizontal video inside portrait phone stage (374 x 560) -> fills full 374 width (374 x 210)
+  assert.deepEqual(fitMediaBox(374, 560, 16 / 9), { width: 374, height: 210 });
+  // 16:9 horizontal video inside wide stage (560 x 410) -> fills full 560 width (560 x 315)
+  assert.deepEqual(fitMediaBox(560, 410, 16 / 9), { width: 560, height: 315 });
+  // Invalid dimensions safely return null
+  assert.equal(fitMediaBox(0, 400, 9 / 16), null);
 });

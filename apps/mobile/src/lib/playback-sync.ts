@@ -316,3 +316,35 @@ export function shouldAutoAdvanceAfterCompletion(input: {
   }
   return { nextIndex: null, keepPlaying: false };
 }
+
+/**
+ * Computes the largest pixel box matching `aspectRatio` (width / height) that fits completely
+ * inside `containerWidth x containerHeight` without clipping or Yoga aspectRatio shrinkage.
+ */
+export function fitMediaBox(
+  containerWidth: number,
+  containerHeight: number,
+  aspectRatio: number
+): { width: number; height: number } | null {
+  if (
+    !Number.isFinite(containerWidth) ||
+    !Number.isFinite(containerHeight) ||
+    !Number.isFinite(aspectRatio) ||
+    containerWidth <= 0 ||
+    containerHeight <= 0 ||
+    aspectRatio <= 0
+  ) {
+    return null;
+  }
+  let width = containerWidth;
+  let height = width / aspectRatio;
+  if (height > containerHeight) {
+    height = containerHeight;
+    width = height * aspectRatio;
+  }
+  return {
+    width: Math.max(1, Math.floor(width)),
+    height: Math.max(1, Math.floor(height))
+  };
+}
+

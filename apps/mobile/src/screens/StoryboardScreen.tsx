@@ -27,6 +27,7 @@ import {
   PLAYBACK_RATES,
   computeCombinedTimeline,
   computeSeekTargets,
+  fitMediaBox,
   formatClockSeconds,
   formatPlaybackRateLabel,
   isShotPlaybackComplete,
@@ -53,7 +54,7 @@ const TIMED_CARD_TICK_MS = 100;
 
 export function StoryboardScreen({ connection, project, onBack }: StoryboardScreenProps) {
   const { width, height } = useWindowDimensions();
-  // Foldable unfolded (~700-900dp square/wide) or landscape phone -> split 2-column MkBoard layout
+  // Foldable unfolded (~700-900dp wide) or landscape tablet -> split 2-column MkBoard layout
   const isWide = width >= 580 || (width > height && width >= 500);
 
   const [storyboard, setStoryboard] = useState<SyncedStoryboard | null>(null);
@@ -70,14 +71,17 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(DEFAULT_PLAYBACK_RATE);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const [theaterMode, setTheaterMode] = useState(false);
+  const [shotSheetOpen, setShotSheetOpen] = useState(false);
   const [scriptExpanded, setScriptExpanded] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const [streamState, setStreamState] = useState<ShotStreamState>(INITIAL_SHOT_STREAM_STATE);
   const [readyWaitTimedOut, setReadyWaitTimedOut] = useState(false);
   const [scrubberWidth, setScrubberWidth] = useState(0);
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
   const listRef = useRef<FlatList<SyncedShot>>(null);
+  const stripRef = useRef<FlatList<SyncedShot>>(null);
   const videoRef = useRef<InlineVideoPlayerHandle>(null);
   const audioRef = useRef<SyncedAudioHandle>(null);
   const initialAutoStartedRef = useRef(false);
@@ -141,11 +145,18 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
   const posterUrl = activeMedia?.posterUrl ? withAuthQuery(activeMedia.posterUrl, connection) : null;
   const audioUrl = activeShot?.audio ? withAuthQuery(activeShot.audio.url, connection) : null;
   const aspectRatio = parseAspectRatio(storyboard?.imageRatio || project.imageRatio);
+  const isPortraitMedia = aspectRatio < 0.88;
 
   const hasVideo = Boolean(activeMedia?.kind === "video" && mediaUrl);
   const hasAudio = Boolean(activeShot?.audio && audioUrl);
 
   const plan = useMemo(() => resolveShotPlaybackPlan({ hasVideo, hasAudio }), [hasVideo, hasAudio]);
+
+  // Compute exact pixel frame size so vertical (9:16) and horizontal (16:9) players always fill available space
+  const fittedMediaBox = useMemo(
+    () => fitMediaBox(canvasSize.width, canvasSize.height, aspectRatio),
+    [canvasSize.width, canvasSize.height, aspectRatio]
+  );
 
   // Unique identity for the currently mounted shot + media + audio combination
   const activeShotKey = activeShot
@@ -197,10 +208,19 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
       setReadyWaitTimedOut(true);
     }, STREAM_READY_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [isPlaying, plan, streamState.videoReady, streamState.audioReady, streamState.videoFailed, streamState.audioFailed, activeShotKey]);
+  }, [
+    isPlaying,
+    plan,
+    streamState.videoReady,
+    streamState.audioReady,
+    streamState.videoFailed,
+    streamState.audioFailed,
+    activeShotKey
+  ]);
 
   const streamsReadyToRun = shouldStreamsStartTogether(plan, streamState, readyWaitTimedOut);
-  const isBuffering = isPlaying && plan.mode !== "timed-card" && !streamsReadyToRun && !isShotPlaybackComplete(plan, streamState);
+  const isBuffering =
+    isPlaying && plan.mode !== "timed-card" && !streamsReadyToRun && !isShotPlaybackComplete(plan, streamState);
 
   const videoShouldPlay =
     isPlaying && streamsReadyToRun && plan.requiresVideo && !streamState.videoEnded && !streamState.videoFailed;
@@ -260,6 +280,15 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         });
       } catch {
         // ignore if list not measured yet
+      }
+      try {
+        stripRef.current?.scrollToIndex({
+          index: bounded,
+          animated: true,
+          viewPosition: 0.5
+        });
+      } catch {
+        // ignore if horizontal filmstrip not measured yet
       }
     },
     [shots.length, safeIndex]
@@ -485,7 +514,10 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
 
     return (
       <Pressable
-        onPress={() => selectShot(index, true)}
+        onPress={() => {
+          selectShot(index, true);
+          if (shotSheetOpen) setShotSheetOpen(false);
+        }}
         style={({ pressed }) => [
           styles.shotRow,
           selected && styles.shotRowSelected,
@@ -533,7 +565,38 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
     );
   }
 
-  function renderVideoStage() {
+  function renderFilmstripItem({ item, index }: { item: SyncedShot; index: number }) {
+    const selected = index === safeIndex;
+    const firstMedia = item.media[0] ?? null;
+    const thumbUri = firstMedia
+      ? withAuthQuery(firstMedia.kind === "video" ? firstMedia.posterUrl : firstMedia.url, connection)
+      : null;
+    const isARoll = /a-?roll|口播/i.test(item.scene);
+
+    return (
+      <Pressable
+        onPress={() => selectShot(index, true)}
+        style={[styles.stripThumb, selected && styles.stripThumbSelected]}
+      >
+        {thumbUri ? (
+          <Image source={{ uri: thumbUri }} style={styles.fillImg} contentFit="cover" transition={80} />
+        ) : (
+          <Ionicons
+            name={isARoll ? "person-outline" : "film-outline"}
+            size={15}
+            color={selected ? colors.accent : colors.textMuted}
+          />
+        )}
+        <View style={[styles.stripNumTag, selected && styles.stripNumTagSelected]}>
+          <Text style={[styles.stripNumText, selected && styles.stripNumTextSelected]}>
+            {item.shotNumber.padStart(2, "0")}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
+
+  function renderVideoStage(options: { showPortraitStrip?: boolean } = {}) {
     if (!activeShot) {
       return (
         <View style={styles.center}>
@@ -544,10 +607,11 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
 
     const isARoll = /a-?roll|口播/i.test(activeShot.scene);
     const dur = formatDurationLabel(activeShot.duration);
-    const showCompactCanvas = !isWide && !theaterMode;
+    // Use compact 1-line caption by default on short wide screens playing vertical video so the player gets maximum height
+    const compactCaptionLines = isPortraitMedia && height < 720 ? 1 : 2;
 
     return (
-      <View style={[styles.stagePane, theaterMode && styles.stagePaneTheater]}>
+      <View style={styles.stagePane}>
         {/* Synced Headless Audio Track (mounts whenever active shot has narration audio) */}
         {hasAudio && audioUrl ? (
           <SyncedAudioController
@@ -563,9 +627,15 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
           />
         ) : null}
 
-        {/* Video / Image / A-Roll Canvas with Tap-to-Pause + Horizontal Swipe */}
+        {/* Maximized Video / Image / A-Roll Canvas (fills ALL remaining height above the bottom dock) */}
         <View
-          style={[styles.canvasArea, showCompactCanvas ? styles.canvasAreaCompact : styles.canvasAreaFlexible]}
+          style={styles.canvasArea}
+          onLayout={(e) => {
+            const { width: cw, height: ch } = e.nativeEvent.layout;
+            setCanvasSize((prev) =>
+              Math.abs(prev.width - cw) < 1 && Math.abs(prev.height - ch) < 1 ? prev : { width: cw, height: ch }
+            );
+          }}
           {...stagePanResponder.panHandlers}
         >
           {activeMedia && mediaUrl ? (
@@ -573,17 +643,9 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
               onPress={togglePlayPause}
               style={[
                 styles.mediaFrame,
-                showCompactCanvas
-                  ? {
-                      width: "100%",
-                      aspectRatio: Math.max(0.85, Math.min(2.0, aspectRatio)),
-                      maxHeight: Math.min(268, height * 0.34)
-                    }
-                  : {
-                      aspectRatio: Math.max(0.56, Math.min(2.1, aspectRatio)),
-                      maxHeight: "100%",
-                      maxWidth: "100%"
-                    }
+                fittedMediaBox
+                  ? { width: fittedMediaBox.width, height: fittedMediaBox.height }
+                  : { width: "100%", height: "100%" }
               ]}
             >
               {activeMedia.kind === "video" ? (
@@ -604,54 +666,22 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
                 <Image source={{ uri: mediaUrl }} style={styles.fillImg} contentFit="contain" transition={120} />
               )}
 
-              {/* Subtle Top Status Overlay */}
-              <View style={styles.stageOverlayTop} pointerEvents="box-none">
-                <View style={styles.modeChip}>
-                  <Ionicons
-                    name={
-                      plan.mode === "video+audio"
-                        ? "sync-outline"
-                        : plan.mode === "audio-only"
-                          ? "volume-high-outline"
-                          : plan.mode === "video-only"
-                            ? "film-outline"
-                            : "time-outline"
-                    }
-                    size={11}
-                    color={colors.accent}
-                  />
-                  <Text style={styles.modeChipText}>{modeBadgeLabel}</Text>
-                </View>
+              {/* Only show image zoom icon on static image shots; zero badges obstructing video playback */}
+              {activeMedia.kind === "image" ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    pausePlayback();
+                    setPreviewImage(mediaUrl);
+                  }}
+                  style={styles.imageZoomBtn}
+                  hitSlop={8}
+                >
+                  <Ionicons name="search-outline" size={14} color="#FFFFFF" />
+                </Pressable>
+              ) : null}
 
-                <View style={styles.stageOverlayTopRight}>
-                  {activeMedia.kind === "image" ? (
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        pausePlayback();
-                        setPreviewImage(mediaUrl);
-                      }}
-                      style={styles.stageMiniBtn}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="search-outline" size={14} color="#FFFFFF" />
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      void Haptics.selectionAsync();
-                      setTheaterMode((v) => !v);
-                    }}
-                    style={styles.stageMiniBtn}
-                    hitSlop={8}
-                  >
-                    <Ionicons name={theaterMode ? "contract-outline" : "expand-outline"} size={14} color="#FFFFFF" />
-                  </Pressable>
-                </View>
-              </View>
-
-              {/* Center Play / Buffering Indicator */}
+              {/* Center Play / Buffering Indicator (completely hidden while playing cleanly) */}
               {isBuffering ? (
                 <View style={styles.centerOverlay} pointerEvents="none">
                   <View style={styles.bufferingPill}>
@@ -668,30 +698,17 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
               ) : null}
             </Pressable>
           ) : (
-            <Pressable
-              onPress={togglePlayPause}
-              style={[styles.aRollCanvas, theaterMode && styles.aRollCanvasTheater]}
-            >
+            <Pressable onPress={togglePlayPause} style={styles.aRollCanvas}>
               <View style={styles.aRollBadgeRow}>
-                <View style={styles.modeChip}>
+                <View style={styles.inlineModeBadge}>
                   <Ionicons
                     name={isARoll ? "person-outline" : "document-text-outline"}
                     size={11}
                     color={colors.accent}
                   />
-                  <Text style={styles.modeChipText}>{isARoll ? "真人口播位" : modeBadgeLabel}</Text>
+                  <Text style={styles.inlineModeText}>{isARoll ? "真人口播位" : modeBadgeLabel}</Text>
                 </View>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    void Haptics.selectionAsync();
-                    setTheaterMode((v) => !v);
-                  }}
-                  style={styles.stageMiniBtn}
-                  hitSlop={8}
-                >
-                  <Ionicons name={theaterMode ? "contract-outline" : "expand-outline"} size={14} color="#FFFFFF" />
-                </Pressable>
+                <Text style={styles.shotNumLabel}>#{activeShot.shotNumber.padStart(2, "0")}</Text>
               </View>
 
               <ScrollView
@@ -725,158 +742,195 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
               </View>
             </Pressable>
           )}
-
-          {activeMediaList.length > 1 ? (
-            <View style={styles.multiDots}>
-              {activeMediaList.map((m, idx) => (
-                <Pressable
-                  key={m.hash + idx}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setMediaIdx(idx);
-                  }}
-                  style={[styles.dotPill, idx === safeMediaIdx && styles.dotPillActive]}
-                />
-              ))}
-            </View>
-          ) : null}
         </View>
 
-        {/* Caption Area (shown cleanly for shots with visual media) */}
-        {activeMedia ? (
-          <Pressable
-            onPress={() => setScriptExpanded((v) => !v)}
-            style={styles.captionCard}
-          >
-            <View style={styles.captionHeader}>
-              <Text style={styles.shotNumLabel}>#{activeShot.shotNumber.padStart(2, "0")}</Text>
-              {activeShot.scene ? <Text style={styles.sceneTag}>{activeShot.scene}</Text> : null}
-              {dur ? <Text style={styles.durTag}>{dur}</Text> : null}
-              <View style={styles.spacer} />
-              <Text style={styles.expandHint}>{scriptExpanded ? "收起" : "展开"}</Text>
-            </View>
-            {scriptExpanded ? (
-              <ScrollView style={styles.scriptScrollExpanded} showsVerticalScrollIndicator={false}>
-                <Text style={styles.scriptMain} selectable>
-                  {activeShot.content.trim() || "无文案"}
-                </Text>
-              </ScrollView>
-            ) : (
-              <Text style={styles.scriptMain} numberOfLines={theaterMode ? 4 : 2}>
-                {activeShot.content.trim() || "无文案"}
-              </Text>
-            )}
-          </Pressable>
-        ) : null}
-
-        {/* Unified Timeline Scrubber */}
-        <View style={styles.scrubberWrap}>
-          <Text style={styles.timeText}>{formatClockSeconds(timeline.currentSec)}</Text>
-          <Pressable
-            onLayout={(e) => setScrubberWidth(e.nativeEvent.layout.width)}
-            onPress={handleScrubPress}
-            style={styles.scrubberHitArea}
-            hitSlop={10}
-          >
-            <View style={styles.scrubberTrack}>
-              <View style={[styles.scrubberFill, { width: `${Math.round(timeline.progress * 100)}%` }]} />
-            </View>
-            <View
-              style={[
-                styles.scrubberThumb,
-                { left: `${Math.min(100, Math.max(0, timeline.progress * 100))}%` }
-              ]}
-            />
-          </Pressable>
-          <Text style={styles.timeText}>{formatClockSeconds(timeline.durationSec)}</Text>
-        </View>
-
-        {/* Speed Selector Popover Row */}
-        {speedMenuOpen ? (
-          <View style={styles.speedPickerRow}>
-            {PLAYBACK_RATES.map((rate) => {
-              const active = rate === playbackRate;
-              return (
-                <Pressable
-                  key={rate}
-                  onPress={() => handleSelectPlaybackRate(rate)}
-                  style={[styles.speedOption, active && styles.speedOptionActive]}
-                >
-                  <Text style={[styles.speedOptionText, active && styles.speedOptionTextActive]}>
-                    {formatPlaybackRateLabel(rate)}
-                  </Text>
-                </Pressable>
-              );
-            })}
+        {activeMediaList.length > 1 ? (
+          <View style={styles.multiDots}>
+            {activeMediaList.map((m, idx) => (
+              <Pressable
+                key={m.hash + idx}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setMediaIdx(idx);
+                }}
+                style={[styles.dotPill, idx === safeMediaIdx && styles.dotPillActive]}
+              />
+            ))}
           </View>
         ) : null}
 
-        {/* Primary Unified Transport Controls */}
-        <View style={styles.controlsBar}>
-          <Pressable
-            onPress={restartCurrentShot}
-            style={({ pressed }) => [styles.ctrlBtn, pressed && { opacity: 0.7 }]}
-            hitSlop={6}
-            accessibilityLabel="重播本镜"
-          >
-            <Ionicons name="refresh" size={17} color={colors.textSecondary} />
-          </Pressable>
+        {/* Bottom Dock: Compact Caption + Unified Scrubber + Primary Transport Controls */}
+        <View style={styles.bottomDock}>
+          {activeMedia ? (
+            <Pressable onPress={() => setScriptExpanded((v) => !v)} style={styles.captionCard}>
+              <View style={styles.captionHeader}>
+                <Text style={styles.shotNumLabel}>#{activeShot.shotNumber.padStart(2, "0")}</Text>
+                {activeShot.scene ? (
+                  <View style={styles.sceneTagWrap}>
+                    <Text style={styles.sceneTagText} numberOfLines={1}>
+                      {activeShot.scene}
+                    </Text>
+                  </View>
+                ) : null}
+                {dur ? <Text style={styles.durTag}>{dur}</Text> : null}
+                <View style={styles.inlineModeBadge}>
+                  <Ionicons
+                    name={
+                      plan.mode === "video+audio"
+                        ? "sync-outline"
+                        : plan.mode === "audio-only"
+                          ? "volume-high-outline"
+                          : plan.mode === "video-only"
+                            ? "film-outline"
+                            : "time-outline"
+                    }
+                    size={10}
+                    color={colors.accent}
+                  />
+                  <Text style={styles.inlineModeText}>{modeBadgeLabel}</Text>
+                </View>
+                <View style={styles.spacer} />
+                <Text style={styles.expandHint}>{scriptExpanded ? "收起" : "展开"}</Text>
+              </View>
+              {scriptExpanded ? (
+                <ScrollView style={styles.scriptScrollExpanded} showsVerticalScrollIndicator={false}>
+                  <Text style={styles.scriptMain} selectable>
+                    {activeShot.content.trim() || "无文案"}
+                  </Text>
+                </ScrollView>
+              ) : (
+                <Text style={styles.scriptMain} numberOfLines={compactCaptionLines}>
+                  {activeShot.content.trim() || "无文案"}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
 
-          <Pressable
-            disabled={safeIndex <= 0}
-            onPress={() => selectShot(safeIndex - 1, isPlaying)}
-            style={({ pressed }) => [
-              styles.ctrlBtn,
-              safeIndex <= 0 && styles.ctrlBtnDisabled,
-              pressed && safeIndex > 0 && { opacity: 0.7 }
-            ]}
-            hitSlop={6}
-            accessibilityLabel="上一镜"
-          >
-            <Ionicons name="play-skip-back" size={18} color={colors.text} />
-          </Pressable>
+          {/* Unified Timeline Scrubber */}
+          <View style={styles.scrubberWrap}>
+            <Text style={styles.timeText}>{formatClockSeconds(timeline.currentSec)}</Text>
+            <Pressable
+              onLayout={(e) => setScrubberWidth(e.nativeEvent.layout.width)}
+              onPress={handleScrubPress}
+              style={styles.scrubberHitArea}
+              hitSlop={10}
+            >
+              <View style={styles.scrubberTrack}>
+                <View style={[styles.scrubberFill, { width: `${Math.round(timeline.progress * 100)}%` }]} />
+              </View>
+              <View
+                style={[
+                  styles.scrubberThumb,
+                  { left: `${Math.min(100, Math.max(0, timeline.progress * 100))}%` }
+                ]}
+              />
+            </Pressable>
+            <Text style={styles.timeText}>{formatClockSeconds(timeline.durationSec)}</Text>
+          </View>
 
-          <Pressable
-            onPress={togglePlayPause}
-            style={({ pressed }) => [styles.primaryPlayBtn, pressed && { transform: [{ scale: 0.95 }] }]}
-            hitSlop={6}
-            accessibilityLabel={isPlaying ? "暂停" : "播放"}
-          >
-            <Ionicons
-              name={isPlaying ? "pause" : "play"}
-              size={22}
-              color={colors.accentForeground}
-              style={isPlaying ? undefined : { marginLeft: 2.5 }}
-            />
-          </Pressable>
+          {/* Speed Selector Popover Row */}
+          {speedMenuOpen ? (
+            <View style={styles.speedPickerRow}>
+              {PLAYBACK_RATES.map((rate) => {
+                const active = rate === playbackRate;
+                return (
+                  <Pressable
+                    key={rate}
+                    onPress={() => handleSelectPlaybackRate(rate)}
+                    style={[styles.speedOption, active && styles.speedOptionActive]}
+                  >
+                    <Text style={[styles.speedOptionText, active && styles.speedOptionTextActive]}>
+                      {formatPlaybackRateLabel(rate)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
-          <Pressable
-            disabled={safeIndex >= shots.length - 1}
-            onPress={() => selectShot(safeIndex + 1, isPlaying)}
-            style={({ pressed }) => [
-              styles.ctrlBtn,
-              safeIndex >= shots.length - 1 && styles.ctrlBtnDisabled,
-              pressed && safeIndex < shots.length - 1 && { opacity: 0.7 }
-            ]}
-            hitSlop={6}
-            accessibilityLabel="下一镜"
-          >
-            <Ionicons name="play-skip-forward" size={18} color={colors.text} />
-          </Pressable>
+          {/* Primary Unified Transport Controls */}
+          <View style={styles.controlsBar}>
+            <Pressable
+              onPress={restartCurrentShot}
+              style={({ pressed }) => [styles.ctrlBtn, pressed && { opacity: 0.7 }]}
+              hitSlop={6}
+              accessibilityLabel="重播本镜"
+            >
+              <Ionicons name="refresh" size={16} color={colors.textSecondary} />
+            </Pressable>
 
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setSpeedMenuOpen((v) => !v);
-            }}
-            style={[styles.rateBtn, (speedMenuOpen || playbackRate !== 1) && styles.rateBtnActive]}
-            hitSlop={6}
-            accessibilityLabel="倍速切换"
-          >
-            <Text style={[styles.rateBtnText, (speedMenuOpen || playbackRate !== 1) && styles.rateBtnTextActive]}>
-              {formatPlaybackRateLabel(playbackRate)}
-            </Text>
-          </Pressable>
+            <Pressable
+              disabled={safeIndex <= 0}
+              onPress={() => selectShot(safeIndex - 1, isPlaying)}
+              style={({ pressed }) => [
+                styles.ctrlBtn,
+                safeIndex <= 0 && styles.ctrlBtnDisabled,
+                pressed && safeIndex > 0 && { opacity: 0.7 }
+              ]}
+              hitSlop={6}
+              accessibilityLabel="上一镜"
+            >
+              <Ionicons name="play-skip-back" size={17} color={colors.text} />
+            </Pressable>
+
+            <Pressable
+              onPress={togglePlayPause}
+              style={({ pressed }) => [styles.primaryPlayBtn, pressed && { transform: [{ scale: 0.95 }] }]}
+              hitSlop={6}
+              accessibilityLabel={isPlaying ? "暂停" : "播放"}
+            >
+              <Ionicons
+                name={isPlaying ? "pause" : "play"}
+                size={21}
+                color={colors.accentForeground}
+                style={isPlaying ? undefined : { marginLeft: 2.5 }}
+              />
+            </Pressable>
+
+            <Pressable
+              disabled={safeIndex >= shots.length - 1}
+              onPress={() => selectShot(safeIndex + 1, isPlaying)}
+              style={({ pressed }) => [
+                styles.ctrlBtn,
+                safeIndex >= shots.length - 1 && styles.ctrlBtnDisabled,
+                pressed && safeIndex < shots.length - 1 && { opacity: 0.7 }
+              ]}
+              hitSlop={6}
+              accessibilityLabel="下一镜"
+            >
+              <Ionicons name="play-skip-forward" size={17} color={colors.text} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setSpeedMenuOpen((v) => !v);
+              }}
+              style={[styles.rateBtn, (speedMenuOpen || playbackRate !== 1) && styles.rateBtnActive]}
+              hitSlop={6}
+              accessibilityLabel="倍速切换"
+            >
+              <Text style={[styles.rateBtnText, (speedMenuOpen || playbackRate !== 1) && styles.rateBtnTextActive]}>
+                {formatPlaybackRateLabel(playbackRate)}
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Portrait Phone Bottom Horizontal Shot Filmstrip (keeps 70%+ of portrait screen for the player!) */}
+          {options.showPortraitStrip && shots.length > 1 ? (
+            <View style={styles.stripRow}>
+              <FlatList
+                ref={stripRef}
+                horizontal
+                data={shots}
+                keyExtractor={(item) => item.id}
+                renderItem={renderFilmstripItem}
+                contentContainerStyle={styles.stripContent}
+                showsHorizontalScrollIndicator={false}
+                onScrollToIndexFailed={() => undefined}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
     );
@@ -884,7 +938,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]}>
-      {/* Compact Header with Shot Counter & Dedicated Auto-Advance Toggle */}
+      {/* Compact Header with Shot Counter, Dedicated Auto-Advance & Theater Toggle */}
       <View style={styles.header}>
         <Pressable
           onPress={() => {
@@ -908,6 +962,36 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
             </Text>
           ) : null}
         </View>
+
+        {!isWide ? (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setShotSheetOpen(true);
+            }}
+            style={styles.headerBtn}
+            hitSlop={8}
+            accessibilityLabel="分镜列表"
+          >
+            <Ionicons name="list" size={17} color={colors.textSecondary} />
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setTheaterMode((v) => !v);
+            }}
+            style={[styles.headerBtn, theaterMode && styles.headerBtnActive]}
+            hitSlop={8}
+            accessibilityLabel={theaterMode ? "显示分镜列表" : "全屏预览"}
+          >
+            <Ionicons
+              name={theaterMode ? "contract-outline" : "expand-outline"}
+              size={16}
+              color={theaterMode ? colors.accent : colors.textSecondary}
+            />
+          </Pressable>
+        )}
 
         <Pressable
           onPress={handleToggleAutoAdvance}
@@ -935,7 +1019,7 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
           {refreshing ? (
             <ActivityIndicator size="small" color={colors.accent} />
           ) : (
-            <Ionicons name="refresh" size={17} color={colors.textSecondary} />
+            <Ionicons name="refresh" size={16} color={colors.textSecondary} />
           )}
         </Pressable>
       </View>
@@ -953,56 +1037,60 @@ export function StoryboardScreen({ connection, project, onBack }: StoryboardScre
         <View style={styles.center}>
           <ActivityIndicator color={colors.accent} size="large" />
         </View>
-      ) : theaterMode ? (
-        <View style={styles.theaterContainer}>{renderVideoStage()}</View>
-      ) : isWide ? (
-        /* Foldable / Landscape 2-column layout */
+      ) : (
         <View style={styles.splitContainer}>
-          <View style={[styles.leftColumn, { width: Math.min(340, Math.max(230, Math.round(width * 0.36))) }]}>
+          {isWide && !theaterMode ? (
+            <View style={[styles.leftColumn, { width: Math.min(280, Math.max(210, Math.round(width * 0.3))) }]}>
+              <FlatList
+                ref={listRef}
+                data={shots}
+                keyExtractor={(item) => item.id}
+                renderItem={renderShotRow}
+                contentContainerStyle={styles.listContent}
+                showsVerticalScrollIndicator={false}
+                onScrollToIndexFailed={() => undefined}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={() => void load(true)}
+                    tintColor={colors.accent}
+                    colors={[colors.accent]}
+                  />
+                }
+              />
+            </View>
+          ) : null}
+          <View style={styles.rightColumn}>
+            {renderVideoStage({ showPortraitStrip: !isWide && !theaterMode })}
+          </View>
+        </View>
+      )}
+
+      {/* Portrait Full Shot List Bottom Sheet Modal */}
+      <Modal visible={shotSheetOpen} animationType="slide" transparent onRequestClose={() => setShotSheetOpen(false)}>
+        <View style={styles.sheetBackdrop}>
+          <Pressable style={styles.sheetDismissArea} onPress={() => setShotSheetOpen(false)} />
+          <View style={styles.sheetPanel}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>
+                全部分镜 ({safeIndex + 1} / {shots.length})
+              </Text>
+              <Pressable onPress={() => setShotSheetOpen(false)} style={styles.headerBtn} hitSlop={8}>
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
+              </Pressable>
+            </View>
             <FlatList
-              ref={listRef}
               data={shots}
               keyExtractor={(item) => item.id}
               renderItem={renderShotRow}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
+              initialScrollIndex={shots.length > 0 ? safeIndex : undefined}
               onScrollToIndexFailed={() => undefined}
-              refreshControl={
-                <RefreshControl
-                  refreshing={refreshing}
-                  onRefresh={() => void load(true)}
-                  tintColor={colors.accent}
-                  colors={[colors.accent]}
-                />
-              }
             />
           </View>
-          <View style={styles.rightColumn}>{renderVideoStage()}</View>
         </View>
-      ) : (
-        /* Portrait layout: Top = Video & Controls Stage, Bottom = Storyboard List */
-        <View style={styles.portraitContainer}>
-          <View style={styles.portraitTop}>{renderVideoStage()}</View>
-          <View style={styles.portraitDivider} />
-          <FlatList
-            ref={listRef}
-            data={shots}
-            keyExtractor={(item) => item.id}
-            renderItem={renderShotRow}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            onScrollToIndexFailed={() => undefined}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={() => void load(true)}
-                tintColor={colors.accent}
-                colors={[colors.accent]}
-              />
-            }
-          />
-        </View>
-      )}
+      </Modal>
 
       {/* Image Fullscreen Lightbox Modal */}
       <Modal visible={Boolean(previewImage)} transparent animationType="fade" onRequestClose={() => setPreviewImage(null)}>
@@ -1020,28 +1108,33 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg
   },
   header: {
-    height: 50,
+    height: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.border
   },
   headerBtn: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: radius.full,
     backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center"
+  },
+  headerBtnActive: {
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: colors.accentBorder
   },
   headerCenter: {
     flex: 1,
     gap: 1
   },
   headerTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: "600",
     color: colors.text
   },
@@ -1054,8 +1147,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 10,
-    height: 30,
+    paddingHorizontal: 9,
+    height: 29,
     borderRadius: radius.full,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -1078,7 +1171,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
     backgroundColor: colors.dangerSoft
   },
   errorText: {
@@ -1100,7 +1193,7 @@ const styles = StyleSheet.create({
     fontSize: 13
   },
   // Layouts
-  theaterContainer: {
+  fullStageContainer: {
     flex: 1,
     backgroundColor: "#0D0F13"
   },
@@ -1117,17 +1210,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#0D0F13"
   },
-  portraitContainer: {
-    flex: 1
-  },
-  portraitTop: {
-    backgroundColor: "#0D0F13"
-  },
-  portraitDivider: {
-    height: 1,
-    backgroundColor: colors.border
-  },
-  // Storyboard row
+  // Storyboard list row
   listContent: {
     padding: 8,
     gap: 6
@@ -1135,8 +1218,8 @@ const styles = StyleSheet.create({
   shotRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 8,
+    gap: 9,
+    padding: 7,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: "transparent",
@@ -1147,8 +1230,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentSoft
   },
   rowThumb: {
-    width: 78,
-    height: 46,
+    width: 72,
+    height: 44,
     borderRadius: radius.sm,
     backgroundColor: colors.surfaceSoft,
     overflow: "hidden",
@@ -1184,8 +1267,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 4,
     bottom: 4,
-    width: 18,
-    height: 18,
+    width: 17,
+    height: 17,
     borderRadius: 9,
     backgroundColor: colors.accent,
     alignItems: "center",
@@ -1193,11 +1276,11 @@ const styles = StyleSheet.create({
   },
   rowBody: {
     flex: 1,
-    gap: 4
+    gap: 3
   },
   rowScript: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
     color: colors.textSecondary
   },
   rowScriptSelected: {
@@ -1212,38 +1295,30 @@ const styles = StyleSheet.create({
   rowMetaText: {
     fontSize: 11,
     color: colors.textMuted,
-    fontVariant: ["tabular-nums"]
+    fontVariant: ["tabular-nums"],
+    paddingRight: 2
   },
   rowARollDot: {
     fontSize: 10,
     color: colors.accent,
     fontWeight: "600"
   },
-  // Stage
+  // Stage: ALWAYS flex: 1 so player fills all available vertical room and dock stays pinned at bottom
   stagePane: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 12,
-    gap: 9
-  },
-  stagePaneTheater: {
     flex: 1,
-    justifyContent: "space-between",
-    paddingVertical: 14
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 8,
+    gap: 7
   },
   canvasArea: {
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  canvasAreaFlexible: {
     flex: 1,
-    minHeight: 180
-  },
-  canvasAreaCompact: {
-    width: "100%"
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden"
   },
   mediaFrame: {
-    width: "100%",
     borderRadius: radius.md,
     overflow: "hidden",
     backgroundColor: "#000000",
@@ -1254,37 +1329,10 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%"
   },
-  stageOverlayTop: {
+  imageZoomBtn: {
     position: "absolute",
     top: 8,
-    left: 8,
     right: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between"
-  },
-  stageOverlayTopRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6
-  },
-  modeChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(17, 19, 23, 0.78)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.full
-  },
-  modeChipText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: colors.text
-  },
-  stageMiniBtn: {
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -1302,7 +1350,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.24)"
+    backgroundColor: "rgba(0, 0, 0, 0.22)"
   },
   playCircle: {
     width: 56,
@@ -1329,21 +1377,16 @@ const styles = StyleSheet.create({
     color: colors.text
   },
   aRollCanvas: {
+    flex: 1,
     width: "100%",
-    minHeight: 156,
-    maxHeight: 230,
     borderRadius: radius.md,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
-    padding: 12,
+    padding: 14,
     justifyContent: "space-between",
     gap: 10
-  },
-  aRollCanvasTheater: {
-    flex: 1,
-    maxHeight: "100%"
   },
   aRollBadgeRow: {
     flexDirection: "row",
@@ -1351,16 +1394,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   aRollScroll: {
-    flexGrow: 0
+    flex: 1
   },
   aRollScrollContent: {
-    paddingVertical: 6,
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingVertical: 8,
     paddingHorizontal: 6
   },
   aRollTitle: {
     color: colors.text,
-    fontSize: 16.5,
-    lineHeight: 26,
+    fontSize: 18,
+    lineHeight: 29,
     textAlign: "center",
     fontWeight: "500"
   },
@@ -1383,52 +1428,80 @@ const styles = StyleSheet.create({
   },
   multiDots: {
     flexDirection: "row",
-    gap: 6,
-    marginTop: 7
+    justifyContent: "center",
+    gap: 6
   },
   dotPill: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
     backgroundColor: colors.surfaceSoft
   },
   dotPillActive: {
-    width: 20,
+    width: 18,
     backgroundColor: colors.accent
   },
-  // Caption
+  // Compact bottom dock pinned cleanly at bottom
+  bottomDock: {
+    gap: 6
+  },
   captionCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 5
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 4
   },
   captionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7
+    gap: 6,
+    flexWrap: "nowrap"
   },
   shotNumLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
     color: colors.accent,
-    fontVariant: ["tabular-nums"]
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0
   },
-  sceneTag: {
-    fontSize: 11,
-    color: colors.textSecondary,
+  sceneTagWrap: {
     backgroundColor: colors.surfaceSoft,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 6
+    borderRadius: 6,
+    flexShrink: 0
+  },
+  sceneTagText: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: colors.textSecondary
   },
   durTag: {
     fontSize: 11,
     color: colors.textMuted,
-    fontVariant: ["tabular-nums"]
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0,
+    paddingRight: 2
+  },
+  inlineModeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radius.full,
+    flexShrink: 0
+  },
+  inlineModeText: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: colors.accent
   },
   spacer: {
     flex: 1
@@ -1436,21 +1509,22 @@ const styles = StyleSheet.create({
   expandHint: {
     fontSize: 11,
     color: colors.textMuted,
-    fontWeight: "600"
+    fontWeight: "600",
+    flexShrink: 0
   },
   scriptScrollExpanded: {
-    maxHeight: 150
+    maxHeight: 130
   },
   scriptMain: {
     color: colors.text,
-    fontSize: 14.5,
-    lineHeight: 22
+    fontSize: 13.5,
+    lineHeight: 20
   },
   // Unified timeline scrubber
   scrubberWrap: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10
+    gap: 8
   },
   timeText: {
     fontSize: 11,
@@ -1462,7 +1536,7 @@ const styles = StyleSheet.create({
   },
   scrubberHitArea: {
     flex: 1,
-    height: 22,
+    height: 18,
     justifyContent: "center"
   },
   scrubberTrack: {
@@ -1499,8 +1573,8 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong
   },
   speedOption: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: radius.full
   },
   speedOptionActive: {
@@ -1523,8 +1597,8 @@ const styles = StyleSheet.create({
     gap: 12
   },
   ctrlBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: radius.full,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -1536,16 +1610,16 @@ const styles = StyleSheet.create({
     opacity: 0.3
   },
   primaryPlayBtn: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center"
   },
   rateBtn: {
-    minWidth: 48,
-    height: 40,
+    minWidth: 46,
+    height: 38,
     paddingHorizontal: 10,
     borderRadius: radius.full,
     backgroundColor: colors.surface,
@@ -1559,13 +1633,90 @@ const styles = StyleSheet.create({
     borderColor: colors.accentBorder
   },
   rateBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: "700",
     color: colors.textSecondary,
     fontVariant: ["tabular-nums"]
   },
   rateBtnTextActive: {
     color: colors.accent
+  },
+  // Portrait horizontal shot filmstrip
+  stripRow: {
+    height: 48,
+    marginTop: 2
+  },
+  stripContent: {
+    gap: 6,
+    paddingHorizontal: 2
+  },
+  stripThumb: {
+    width: 66,
+    height: 46,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  stripThumbSelected: {
+    borderWidth: 2,
+    borderColor: colors.accent
+  },
+  stripNumTag: {
+    position: "absolute",
+    left: 3,
+    top: 3,
+    backgroundColor: "rgba(17, 19, 23, 0.82)",
+    paddingHorizontal: 4,
+    paddingVertical: 0.5,
+    borderRadius: 4
+  },
+  stripNumTagSelected: {
+    backgroundColor: colors.accent
+  },
+  stripNumText: {
+    fontSize: 9.5,
+    fontWeight: "700",
+    color: colors.text,
+    fontVariant: ["tabular-nums"]
+  },
+  stripNumTextSelected: {
+    color: colors.accentForeground
+  },
+  // Portrait shot list bottom sheet
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.56)",
+    justifyContent: "flex-end"
+  },
+  sheetDismissArea: {
+    flex: 1
+  },
+  sheetPanel: {
+    height: "68%",
+    backgroundColor: colors.bg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: 1,
+    borderColor: colors.borderStrong,
+    overflow: "hidden"
+  },
+  sheetHeader: {
+    height: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border
+  },
+  sheetTitle: {
+    fontSize: 14.5,
+    fontWeight: "700",
+    color: colors.text
   },
   lightbox: {
     flex: 1,
